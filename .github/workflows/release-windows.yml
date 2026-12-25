@@ -28,12 +28,12 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - name: Check out source
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -41,7 +41,7 @@ jobs:
         run: node scripts/validate_dcn_templates.mjs
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -152,7 +152,7 @@ jobs:
           Write-Host "  filmcraft-cli.exe:          $cliSha"
 
       - name: Upload Windows portable release artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FilmStrike-windows-x64
           if-no-files-found: error

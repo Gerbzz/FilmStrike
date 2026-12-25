@@ -39,7 +39,7 @@ class RenameContract(unittest.TestCase):
         cargo = read("apps/filmcraft/Cargo.toml")
         self.assertNotIn("license.workspace = true", cargo)
         workflows = sorted(p.name for p in (ROOT / ".github/workflows").iterdir() if p.is_file())
-        self.assertEqual(workflows, ["branding.yml", "export.yml"])
+        self.assertEqual(workflows, ["branding.yml", "export.yml", "release-windows.yml"])
 
     def test_legacy_importer_provenance_keys(self):
         legacy = read("apps/filmcraft/src/legacy.rs")

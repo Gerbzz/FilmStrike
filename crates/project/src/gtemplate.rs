@@ -916,4 +916,80 @@ mod tests {
             assert_eq!(t.layers[0].params["scale_width"], width);
         }
     }
+
+    fn load_dcn_template(file: &str) -> GraphicsTemplate {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/daily-cs-nades").join(file);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let t = GraphicsTemplate::from_bytes(&bytes).unwrap_or_else(|e| panic!("parse {file}: {e}"));
+        t.validate().unwrap_or_else(|e| panic!("validate {file}: {e}"));
+        let round_trip = GraphicsTemplate::from_bytes(t.to_json().as_bytes()).unwrap_or_else(|e| panic!("round-trip {file}: {e}"));
+        assert_eq!(round_trip, t, "{file}: JSON round-trip mismatch");
+        t
+    }
+
+    fn assert_dcn_common(t: &GraphicsTemplate, expected_canvas: [u32; 2]) {
+        assert_eq!(t.format, TEMPLATE_FORMAT);
+        assert_eq!(t.version, TEMPLATE_VERSION);
+        assert_eq!(t.canvas, expected_canvas);
+        // Trap T-20: exact 4.000 seconds = 240 frames @ 60 fps.
+        assert_eq!(t.duration, Tick(4 * TICKS_PER_SECOND));
+        assert_eq!(filmcraft_time::FrameRate::FPS_60.frame_at(t.duration), 240);
+        assert_eq!(filmcraft_time::FrameRate::FPS_60.snap_nearest(t.duration), t.duration);
+        // Trap T-58: built-in Inter font only, zero embedded fonts.
+        assert!(t.resources.fonts.is_empty(), "embedded fonts are forbidden (Trap T-58)");
+        let bundled_styles = ["Regular", "Medium", "SemiBold", "Bold", "Italic"];
+        let mut has_strike_orange = false;
+        for l in &t.layers {
+            if l.effect == graphic::TEXT_LAYER {
+                assert_eq!(l.params.get("font").map(|p| &p.value), Some(&ParamValue::Text("Inter".into())));
+                let Some(ParamValue::Text(style)) = l.params.get("font_style").map(|p| &p.value) else {
+                    panic!("missing font_style on text layer");
+                };
+                assert!(bundled_styles.contains(&style.as_str()), "non-bundled Inter style `{style}`");
+                if let Some(extra) = &l.layer {
+                    for run in &extra.runs {
+                        assert!(run.style.font.as_deref().is_none_or(|f| f == "Inter"));
+                    }
+                }
+            } else if l.effect == graphic::SHAPE_LAYER
+                && let Some(ParamValue::Color(c)) = l.params.get("fill_color").map(|p| &p.value)
+            {
+                let rgb = ((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+                if rgb == (0xf9, 0x73, 0x16) {
+                    has_strike_orange = true;
+                }
+            }
+        }
+        assert!(has_strike_orange, "expected #f97316 Strike orange accent bar");
+        let names: Vec<&str> = t.controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Callout", "Player", "Team", "Throw"]);
+        for c in &t.controls {
+            assert_eq!(c.kind, ControlKind::Text);
+            assert_eq!(c.param, "text");
+        }
+    }
+
+    #[test]
+    fn daily_cs_nades_templates_conform_to_schema_and_constraints() {
+        let lower = load_dcn_template("dcn-lower-third.fcgt");
+        assert_dcn_common(&lower, [1920, 1080]);
+
+        let short = load_dcn_template("dcn-short-title.fcgt");
+        assert_dcn_common(&short, [1080, 1920]);
+        for l in &short.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, (1080, 1920)).unwrap();
+            match spec.content {
+                graphic::LayerContent::Shape(sh) => {
+                    let top = spec.transform.position.y - sh.size.1 as f64 / 2.0;
+                    let bottom = spec.transform.position.y + sh.size.1 as f64 / 2.0;
+                    assert!(top >= 1300.0 && bottom <= 1500.0, "shape `{}` outside y=1300..1500: {top}..{bottom}", spec.name);
+                }
+                graphic::LayerContent::Text(tp) => {
+                    let top = spec.transform.position.y - tp.size as f64;
+                    let bottom = spec.transform.position.y + tp.size as f64 * 0.3;
+                    assert!(top >= 1300.0 && bottom <= 1500.0, "text `{}` outside y=1300..1500: {top}..{bottom}", spec.name);
+                }
+            }
+        }
+    }
 }

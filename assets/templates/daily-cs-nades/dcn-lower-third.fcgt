@@ -1,0 +1,2078 @@
+{
+  "format": "filmcraft.graphicsTemplate",
+  "version": 1,
+  "id": "user:dcn-lower-third",
+  "name": "Daily CS Nades - Lower Third",
+  "category": "Lower Thirds",
+  "description": "Daily CS Nades 16:9 lower-third tactical title card (4.000 s / 240 frames @ 60 fps, built-in Inter font).",
+  "author": "Daily CS Nades",
+  "license": "",
+  "tags": [
+    "daily-cs-nades",
+    "lower-third",
+    "16x9",
+    "cs2"
+  ],
+  "canvas": [
+    1920,
+    1080
+  ],
+  "duration": 1016064000000,
+  "layers": [
+    {
+      "effect": "graphic_shape",
+      "enabled": true,
+      "params": {
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "corner_radius": {
+          "value": {
+            "Float": 14
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.05882353,
+              0.09019608,
+              0.1647059,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Pill Background"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 92
+          }
+        },
+        "points": {
+          "value": {
+            "Curve": []
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 404,
+              "y": 932
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 20
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 6
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 55
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "shape": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "sides": {
+          "value": {
+            "Float": 6
+          }
+        },
+        "size": {
+          "value": {
+            "Vec2": {
+              "x": 680,
+              "y": 160
+            }
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0.2,
+              0.254902,
+              0.3333333,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 2
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 1.5
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        }
+      },
+      "layer": {
+        "uid": 1
+      }
+    },
+    {
+      "effect": "graphic_shape",
+      "enabled": true,
+      "params": {
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "corner_radius": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.9764706,
+              0.4509804,
+              0.08627451,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Accent Bar"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "points": {
+          "value": {
+            "Curve": []
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 76,
+              "y": 932
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 40
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "shape": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "sides": {
+          "value": {
+            "Float": 6
+          }
+        },
+        "size": {
+          "value": {
+            "Vec2": {
+              "x": 8,
+              "y": 128
+            }
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        }
+      },
+      "layer": {
+        "uid": 2
+      }
+    },
+    {
+      "effect": "graphic_shape",
+      "enabled": true,
+      "params": {
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "corner_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.2,
+              0.254902,
+              0.3333333,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Divider"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 65
+          }
+        },
+        "points": {
+          "value": {
+            "Curve": []
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 408,
+              "y": 952
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 40
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "shape": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "sides": {
+          "value": {
+            "Float": 6
+          }
+        },
+        "size": {
+          "value": {
+            "Vec2": {
+              "x": 616,
+              "y": 1.5
+            }
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        }
+      },
+      "layer": {
+        "uid": 3
+      }
+    },
+    {
+      "effect": "graphic_text",
+      "enabled": true,
+      "params": {
+        "align": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "baseline_shift": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_height": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_width": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "caps": {
+          "value": {
+            "Choice": 1
+          }
+        },
+        "faux_bold": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "faux_italic": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.9764706,
+              0.4509804,
+              0.08627451,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "font": {
+          "value": {
+            "Text": "Inter"
+          }
+        },
+        "font_style": {
+          "value": {
+            "Text": "Bold"
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "kerning": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "leading": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "ligatures": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Throw"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 100,
+              "y": 886
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 40
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "size": {
+          "value": {
+            "Float": 20
+          }
+        },
+        "strikethrough": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "text": {
+          "value": {
+            "Text": "SMOKE"
+          }
+        },
+        "tracking": {
+          "value": {
+            "Float": 90
+          }
+        },
+        "underline": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "vertical": {
+          "value": {
+            "Bool": false
+          }
+        }
+      },
+      "layer": {
+        "uid": 4
+      }
+    },
+    {
+      "effect": "graphic_text",
+      "enabled": true,
+      "params": {
+        "align": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "baseline_shift": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_height": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_width": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "caps": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "faux_bold": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "faux_italic": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.972549,
+              0.9803922,
+              0.9882353,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "font": {
+          "value": {
+            "Text": "Inter"
+          }
+        },
+        "font_style": {
+          "value": {
+            "Text": "Bold"
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "kerning": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "leading": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "ligatures": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Callout"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 100,
+              "y": 936
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 6
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 2
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 45
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "size": {
+          "value": {
+            "Float": 44
+          }
+        },
+        "strikethrough": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "text": {
+          "value": {
+            "Text": "CT Spawn"
+          }
+        },
+        "tracking": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "underline": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "vertical": {
+          "value": {
+            "Bool": false
+          }
+        }
+      },
+      "layer": {
+        "uid": 5
+      }
+    },
+    {
+      "effect": "graphic_text",
+      "enabled": true,
+      "params": {
+        "align": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "baseline_shift": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_height": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_width": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "caps": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "faux_bold": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "faux_italic": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.8862745,
+              0.9098039,
+              0.9411765,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "font": {
+          "value": {
+            "Text": "Inter"
+          }
+        },
+        "font_style": {
+          "value": {
+            "Text": "SemiBold"
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "kerning": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "leading": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "ligatures": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Player"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 100,
+              "y": 990
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 40
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "size": {
+          "value": {
+            "Float": 26
+          }
+        },
+        "strikethrough": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "text": {
+          "value": {
+            "Text": "Player"
+          }
+        },
+        "tracking": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "underline": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "vertical": {
+          "value": {
+            "Bool": false
+          }
+        }
+      },
+      "layer": {
+        "uid": 6
+      }
+    },
+    {
+      "effect": "graphic_text",
+      "enabled": true,
+      "params": {
+        "align": {
+          "value": {
+            "Choice": 2
+          }
+        },
+        "anchor": {
+          "value": {
+            "Vec2": {
+              "x": 0,
+              "y": 0
+            }
+          }
+        },
+        "background": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "background_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "background_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "background_radius": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "background_size": {
+          "value": {
+            "Float": 12
+          }
+        },
+        "baseline_shift": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_height": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "box_width": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "caps": {
+          "value": {
+            "Choice": 1
+          }
+        },
+        "faux_bold": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "faux_italic": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "fill": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "fill_color": {
+          "value": {
+            "Color": [
+              0.5803922,
+              0.6392157,
+              0.7215686,
+              1
+            ]
+          }
+        },
+        "fill_kind": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "font": {
+          "value": {
+            "Text": "Inter"
+          }
+        },
+        "font_style": {
+          "value": {
+            "Text": "Medium"
+          }
+        },
+        "gradient_angle": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_end": {
+          "value": {
+            "Color": [
+              0.15,
+              0.15,
+              0.15,
+              1
+            ]
+          }
+        },
+        "gradient_offset": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "gradient_start": {
+          "value": {
+            "Color": [
+              1,
+              1,
+              1,
+              1
+            ]
+          }
+        },
+        "kerning": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "leading": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "ligatures": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "name": {
+          "value": {
+            "Text": "Team"
+          }
+        },
+        "opacity": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "position": {
+          "value": {
+            "Vec2": {
+              "x": 716,
+              "y": 989
+            }
+          }
+        },
+        "rotation": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "scale": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "scale_width": {
+          "value": {
+            "Float": 100
+          }
+        },
+        "shadow": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "shadow_angle": {
+          "value": {
+            "Float": 135
+          }
+        },
+        "shadow_blur": {
+          "value": {
+            "Float": 40
+          }
+        },
+        "shadow_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "shadow_distance": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "shadow_opacity": {
+          "value": {
+            "Float": 75
+          }
+        },
+        "shadow_size": {
+          "value": {
+            "Float": 0
+          }
+        },
+        "size": {
+          "value": {
+            "Float": 22
+          }
+        },
+        "strikethrough": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "stroke2_color": {
+          "value": {
+            "Color": [
+              1,
+              0.85,
+              0.2,
+              1
+            ]
+          }
+        },
+        "stroke2_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke2_width": {
+          "value": {
+            "Float": 10
+          }
+        },
+        "stroke_color": {
+          "value": {
+            "Color": [
+              0,
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        "stroke_type": {
+          "value": {
+            "Choice": 0
+          }
+        },
+        "stroke_width": {
+          "value": {
+            "Float": 4
+          }
+        },
+        "text": {
+          "value": {
+            "Text": "TEAM"
+          }
+        },
+        "tracking": {
+          "value": {
+            "Float": 60
+          }
+        },
+        "underline": {
+          "value": {
+            "Bool": false
+          }
+        },
+        "uniform_scale": {
+          "value": {
+            "Bool": true
+          }
+        },
+        "vertical": {
+          "value": {
+            "Bool": false
+          }
+        }
+      },
+      "layer": {
+        "uid": 7
+      }
+    }
+  ],
+  "graphic": {
+    "intro": 0,
+    "outro": 0,
+    "designIn": 0,
+    "designDuration": 0
+  },
+  "controls": [
+    {
+      "id": "callout",
+      "name": "Callout",
+      "kind": "text",
+      "layer": 5,
+      "param": "text"
+    },
+    {
+      "id": "player",
+      "name": "Player",
+      "kind": "text",
+      "layer": 6,
+      "param": "text"
+    },
+    {
+      "id": "team",
+      "name": "Team",
+      "kind": "text",
+      "layer": 7,
+      "param": "text"
+    },
+    {
+      "id": "throw",
+      "name": "Throw",
+      "kind": "text",
+      "layer": 4,
+      "param": "text"
+    }
+  ]
+}

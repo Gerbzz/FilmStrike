@@ -1009,3 +1009,75 @@ mod launch_profile_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod dcn_template_tests {
+    use super::Session;
+    use filmcraft_project::ClipId;
+    use filmcraft_render::graphic_clip::{item_layer_specs, layer_bounds};
+    use filmcraft_time::{TICKS_PER_SECOND, Tick};
+    use serde_json::json;
+
+    fn dcn_template_path(file: &str) -> String {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/daily-cs-nades").join(file).to_string_lossy().into_owned()
+    }
+
+    fn apply_dcn_template(width: u32, height: u32, video_tracks: u32, track: u32, file: &str) -> (Session, ClipId) {
+        let mut s = Session::default();
+        s.execute("file.newProject", json!({"name": "dcn-template-check"})).unwrap();
+        s.execute(
+            "file.newSequence",
+            json!({"name": "Test", "width": width, "height": height, "fps": 60, "sampleRate": 48000, "video": video_tracks, "audio": 1}),
+        )
+        .unwrap();
+        let res = s
+            .execute(
+                "graphics.template.apply",
+                json!({
+                    "template": dcn_template_path(file),
+                    "values": {"Callout": "CT Spawn", "Player": "KSCERATO", "Team": "FURIA", "Throw": "SMOKE"},
+                    "frame": 0,
+                    "track": track,
+                }),
+            )
+            .unwrap();
+        let clip = ClipId(res["clip"].as_u64().unwrap());
+        let fonts = s.execute("graphics.fonts.used", json!({})).unwrap();
+        let used = fonts.as_array().unwrap();
+        assert!(!used.is_empty());
+        for f in used {
+            assert_eq!(f["family"], "Inter", "only built-in Inter allowed: {f}");
+            assert_eq!(f["missing"], false, "template font must not be missing: {f}");
+        }
+        (s, clip)
+    }
+
+    #[test]
+    fn dcn_lower_third_applies_on_v5_at_exact_4s() {
+        let (mut s, clip) = apply_dcn_template(1920, 1080, 5, 4, "dcn-lower-third.fcgt");
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 4);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
+        let ctl = s.execute("graphics.template.controls", json!({"clip": clip.0})).unwrap();
+        let vals: Vec<(&str, &str)> = ctl["controls"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap())).collect();
+        assert_eq!(vals, [("Callout", "CT Spawn"), ("Player", "KSCERATO"), ("Team", "FURIA"), ("Throw", "SMOKE")]);
+    }
+
+    #[test]
+    fn dcn_short_title_applies_on_v4_within_shorts_safe_band() {
+        let (s, clip) = apply_dcn_template(1080, 1920, 4, 3, "dcn-short-title.fcgt");
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 3);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
+        for (_, spec) in item_layer_specs(item, Tick::ZERO, (1080, 1920)) {
+            let b = layer_bounds(&spec);
+            assert!(b[1] >= 1300.0 && b[3] <= 1500.0, "layer `{}` bounds y={}..{} exceed 1300..1500", spec.name, b[1], b[3]);
+        }
+    }
+}

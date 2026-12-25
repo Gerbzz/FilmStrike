@@ -1,4 +1,4 @@
-//! File / Edit / Clip menu long tail (M3.11), and [`apply_layout`], which puts these commands (and
+//! File / Edit / Clip menu long tail (M3.11), and `apply_layout`, which puts these commands (and
 //! those of `sequence_extras` and `scene_detect`) in Premiere's menu order.
 //!
 //! | Id | Menu |
@@ -11,11 +11,12 @@
 //! | `file.exportSelectionProject` | File ▸ Export ▸ Selection as FilmCraft Project… |
 //! | `file.exportAle` | File ▸ Export ▸ Avid Log Exchange… |
 //! | `file.mediaPropertiesFile` / `file.mediaProperties` | File ▸ Get Media File Properties for ▸ File… / Selection… (⇧⌘H) |
-//! | `file.projectSettings.general` / `.scratchDisks` | File ▸ Project Settings ▸ General… / Scratch Disks… |
-//! | `edit.find` / `edit.findNext` | Edit ▸ Find… (⌘F) / Find Next |
-//! | `edit.editOriginal` | Edit ▸ Edit Original (⌘E): the frontend opens the files |
+//! | `file.projectSettings.general` / `.scratchDisks` | File ▸ Project Settings ▸ General… / Scratch Disks… (a video `videoDisplay` in General also sets the active sequence's display, in the same undo step) |
+//! | `edit.find` / `edit.findNext` | Edit ▸ Find… (⌘F) / Find Next; scope `markers` goes through every marker of the project (`crate::marker_find`) |
+//! | `edit.editOriginal` | Edit ▸ Edit Original (⌘E): the frontend opens the files (regular files with a media extension only) |
+//! | `file.reveal` | Project panel ▸ Reveal in Finder / Show in Explorer: the frontend reveals the media file |
 //! | `clip.editOffline` | Clip ▸ Edit Offline… |
-//! | `clip.sourceSettings` | Clip ▸ Source Settings… |
+//! | `clip.sourceSettings` | Clip ▸ Source Settings… (camera raw; `crate::raw_settings`, placed here) |
 //! | `clip.restoreCaptionsFromSource` | Clip ▸ Restore Captions from Source Clip (always disabled: no embedded caption reader) |
 //! | `clip.updateMetadata` | Clip ▸ Update Metadata… (XMP sidecars) |
 //! | `clip.generateAudioWaveform` | Clip ▸ Generate Audio Waveform (the frontend rebuilds its peaks) |
@@ -44,7 +45,7 @@ fn spec(
     enabled: Enabled,
     run: Run,
 ) -> CommandSpec {
-    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: true }
+    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: true, named: crate::commands::NamedKeys::NONE }
 }
 
 fn query(
@@ -56,10 +57,10 @@ fn query(
     enabled: Enabled,
     run: Run,
 ) -> CommandSpec {
-    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: false }
+    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: false, named: crate::commands::NamedKeys::NONE }
 }
 
-const FIND_PARAMS: &str = r#"{"scope":"project|timeline"?,"column":str?,"operator":"contains|matches|beginsWith|endsWith|doesNotContain"?,"text":str?,"rows":[{"column":str,"operator":str,"text":str}]?,"matchAll":bool=true,"caseSensitive":bool=false,"in":"all|clips|markers"?}"#;
+const FIND_PARAMS: &str = r#"{"scope":"project|timeline|markers"?,"column":str?,"operator":"contains|matches|beginsWith|endsWith|doesNotContain"?,"text":str?,"rows":[{"column":str,"operator":str,"text":str}]?,"matchAll":bool=true,"caseSensitive":bool=false,"in":"all|clips|markers|name|comment"?,"color":label_or_hex?,"kind":"comment|chapter|segmentation|webLink|flashCue"?}"#;
 
 pub(crate) fn commands() -> Vec<CommandSpec> {
     vec![
@@ -97,7 +98,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Import from Media Browser",
             &["File"],
             Some("Cmd+Alt+I"),
-            r#"{"paths":[str]?,"imageSequence":bool?}"#,
+            r#"{"paths":[str]?,"imageSequence":bool?,"bin":binId?}"#,
             always,
             |s, p| {
                 // the Media Browser's selection unless `paths` are given
@@ -109,15 +110,18 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
                     return Err(bad("file.importFromMediaBrowser", "select files in the Media Browser"));
                 }
                 let seq = p.get("imageSequence").and_then(Value::as_bool).unwrap_or(false);
-                s.execute("file.import", json!({"paths": paths, "imageSequence": seq}))
+                s.execute("file.import", json!({"paths": paths, "imageSequence": seq, "bin": p.get("bin")}))
             },
         ),
         // File ▸ Import with "Image Sequence" checked (the UI asks for the first frame).
-        spec("file.importImageSequence", "Import Image Sequence…", &["File"], None, r#"{"path":str,"bin":binId?}"#, always, |s, p| {
+        spec("file.importImageSequence", "Import Image Sequence…", &["File"], None, r#"{"path":str,"bin":binId?,"fps":f64?}"#, always, |s, p| {
             let path = p.get("path").and_then(Value::as_str).ok_or_else(|| bad("file.importImageSequence", "need `path` (the first numbered still)"))?;
             let mut q = json!({"paths": [path], "imageSequence": true});
             if let Some(b) = p.get("bin") {
                 q["bin"] = b.clone();
+            }
+            if let Some(fps) = p.get("fps") {
+                q["fps"] = fps.clone();
             }
             s.execute("file.import", q)
         }),
@@ -146,7 +150,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "General…",
             &["File", "Project Settings"],
             None,
-            r#"{"renderer":"gpu|software"?,"videoDisplay":"timecode|feet35|feet16|frames"?,"audioDisplay":"samples|milliseconds"?,"captureFormat":"DV|HDV"?,"titleSafe":[h,v]?,"actionSafe":[h,v]?}"#,
+            r#"{"renderer":"gpu|software"?,"videoDisplay":"timecode|feet35|feet16|frames"? (a video format also sets the active sequence's display in the same undo step),"audioDisplay":"samples|milliseconds"?,"captureFormat":"DV|HDV"?,"titleSafe":[h,v]?,"actionSafe":[h,v]?}"#,
             always,
             project_settings_general,
         ),
@@ -163,6 +167,8 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
         spec("edit.find", "Find…", &["Edit"], Some("Cmd+F"), FIND_PARAMS, always, find),
         spec("edit.findNext", "Find Next", &["Edit"], None, "{}", has_find, find_next),
         spec("edit.editOriginal", "Edit Original", &["Edit"], Some("Cmd+E"), r#"{"items":[id]?}"#, has_original, edit_original),
+        // Project panel context menu (not in the File menu): reveal the clip's media file.
+        query("file.reveal", "Reveal in Finder", &[], None, r#"{"items":[id]?}"#, has_file_selection, edit_original),
         // ---------------- Clip ----------------
         spec(
             "clip.editOffline",
@@ -173,7 +179,6 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             has_offline_selection,
             edit_offline,
         ),
-        query("clip.sourceSettings", "Source Settings…", &["Clip"], None, r#"{"item":id?}"#, has_media_selection, source_settings),
         spec("clip.restoreCaptionsFromSource", "Restore Captions from Source Clip", &["Clip"], None, "{}", no_embedded_captions, |_, _| {
             Err(EngineError::Other(NO_CAPTIONS.into()))
         }),
@@ -184,7 +189,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Automate to Sequence…",
             &["Clip"],
             None,
-            r#"{"items":[id]?,"ordering":"sort|selection","placement":"sequentially|unnumberedMarkers","method":"insert|overwrite","overlapFrames":n=30,"stillFrames":n?,"videoTransition":bool=true,"audioTransition":bool=true,"ignoreAudio":bool=false,"ignoreVideo":bool=false}"#,
+            r#"{"items":[id]?,"ordering":"sort|selection"?,"placement":"sequentially|unnumberedMarkers"?,"method":"insert|overwrite"?,"overlapFrames":n=30,"stillFrames":n?,"videoTransition":bool=true,"audioTransition":bool=true,"ignoreAudio":bool=false,"ignoreVideo":bool=false}"#,
             can_automate,
             automate_to_sequence,
         ),
@@ -345,7 +350,7 @@ fn has_find(s: &Session) -> std::result::Result<(), String> {
 
 /// Project items the command works on: `items`, else the Project panel selection, else the media
 /// of the selected timeline clips.
-fn targets(s: &Session, p: &Value) -> Vec<ItemId> {
+pub(crate) fn targets(s: &Session, p: &Value) -> Vec<ItemId> {
     if let Some(a) = p.get("items").and_then(Value::as_array) {
         return a.iter().filter_map(|v| v.as_u64().map(ItemId)).filter(|i| s.project.items.contains_key(i)).collect();
     }
@@ -497,13 +502,27 @@ fn delete_search_bin(s: &mut Session, p: &Value) -> Result<Value> {
 /// The last Find: Find Next walks its results.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FindState {
-    /// `project` or `timeline`.
+    /// `project`, `timeline` or `markers` (the markers of every sequence, media item and clip).
     pub scope: String,
     pub query: FindQuery,
-    /// Timeline: search clip names, marker names / comments, or both (`all`).
+    /// Timeline: search clip names, marker names / comments, or both (`all`). Markers: search
+    /// marker names, comments, or both (`name`, `comment`, `all`).
     pub within: String,
     /// Index of the current result.
     pub index: usize,
+    /// Markers: only markers of this colour (a preset name or `#RRGGBB`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Markers: only markers of this kind (`comment`, `chapter`…).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// The marker search of a Find in the Markers scope.
+fn marker_query(f: &FindState) -> Result<filmcraft_project::find::markers::MarkerQuery> {
+    let text = f.query.rows.iter().find(|r| !r.text.is_empty()).map(|r| r.text.as_str()).unwrap_or_default();
+    let p = json!({"text": text, "in": f.within, "caseSensitive": f.query.case_sensitive, "color": f.color, "kind": f.kind});
+    crate::marker_find::query_p(&p, "edit.find")
 }
 
 /// One timeline Find hit.
@@ -557,6 +576,15 @@ fn timeline_hits(s: &Session, f: &FindState) -> Vec<Hit> {
 
 /// Select / reveal result `f.index`.
 fn show_result(s: &mut Session, f: &FindState) -> Result<Value> {
+    if f.scope == "markers" {
+        let hits: Vec<_> = marker_query(f)?.find(&s.project).iter().map(|h| (h.owner, h.marker.id)).collect();
+        let index = f.index % hits.len().max(1);
+        let Some((owner, marker)) = hits.get(index).copied() else { return Err(EngineError::Other("no matches".into())) };
+        let mut out = crate::marker_find::go_to(s, owner, marker)?;
+        out["matches"] = json!(hits.len());
+        out["index"] = json!(index);
+        return Ok(out);
+    }
     if f.scope == "timeline" {
         let hits = timeline_hits(s, f);
         let Some(h) = hits.get(f.index % hits.len().max(1)).cloned() else { return Err(EngineError::Other("no matches".into())) };
@@ -584,8 +612,8 @@ fn show_result(s: &mut Session, f: &FindState) -> Result<Value> {
 
 fn find(s: &mut Session, p: &Value) -> Result<Value> {
     let scope = str_p(p, "scope").unwrap_or("project").to_ascii_lowercase();
-    if !matches!(scope.as_str(), "project" | "timeline") {
-        return Err(bad("edit.find", "`scope` is project or timeline"));
+    if !matches!(scope.as_str(), "project" | "timeline" | "markers") {
+        return Err(bad("edit.find", "`scope` is project, timeline or markers"));
     }
     let within = str_p(p, "in").unwrap_or("all").to_ascii_lowercase();
     if scope == "timeline" {
@@ -596,10 +624,33 @@ fn find(s: &mut Session, p: &Value) -> Result<Value> {
     if scope == "timeline" {
         query.rows.iter_mut().for_each(|r| r.column = "Name".into());
     }
-    if query.is_empty() {
+    // markers: a colour or kind filter, kept as given so Find Next applies the same one
+    let filter = |k: &str| -> Result<Option<String>> {
+        match p.get(k) {
+            Some(v) if scope == "markers" && !v.is_null() => {
+                v.as_str().map(|t| (!t.is_empty()).then(|| t.to_string())).ok_or_else(|| bad("edit.find", format!("`{k}` must be text")))
+            }
+            _ => Ok(None),
+        }
+    };
+    let (color, kind) = (filter("color")?, filter("kind")?);
+    let f = FindState { scope, query, within, index: 0, color, kind };
+    if f.scope == "markers" {
+        // one text that the name or comment contains: refuse what the marker search would ignore
+        let active: Vec<_> = f.query.rows.iter().filter(|r| !r.text.is_empty()).collect();
+        if active.len() > 1 {
+            return Err(bad("edit.find", "the Markers scope searches for one text; give `text` or a single row"));
+        }
+        if active.iter().any(|r| r.op != FindOp::Contains) {
+            return Err(bad("edit.find", "the Markers scope finds markers whose name or comment contains the text; other operators are not supported"));
+        }
+        let q = marker_query(&f)?;
+        if q.text.is_empty() && q.color.is_none() && q.kind.is_none() {
+            return Err(bad("edit.find", "enter text to find, or choose a marker colour or kind"));
+        }
+    } else if f.query.is_empty() {
         return Err(bad("edit.find", "enter text to find"));
     }
-    let f = FindState { scope, query, within, index: 0 };
     s.state.find = Some(f.clone());
     show_result(s, &f)
 }
@@ -610,8 +661,10 @@ fn find_next(s: &mut Session, _: &Value) -> Result<Value> {
     let r = show_result(s, &f);
     if let Ok(v) = &r {
         f.index = v["index"].as_u64().unwrap_or(0) as usize;
-        s.state.find = Some(f);
     }
+    // A match that can't be shown (a clip's marker trimmed out of the clip) keeps its place too,
+    // so the next Find Next moves past it instead of failing on it again.
+    s.state.find = Some(f);
     r
 }
 
@@ -637,7 +690,8 @@ fn save_as_template(s: &mut Session, p: &Value) -> Result<Value> {
     let mut proj = (*s.project).clone();
     proj.name = name.clone();
     proj.root.name = name.clone();
-    s.services.write_file(&path, &filmcraft_format::encode(&proj, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let stored = crate::doc_path::project_for_document(&proj, Some(&path), |p| s.media.follow(p));
+    s.services.write_file(&path, &filmcraft_format::encode(&stored, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(json!({"path": path, "name": name}))
 }
 
@@ -666,8 +720,9 @@ fn new_from_template(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         templates_dir(s).map(|d| d.join(format!("{}.fcproj", sanitize(t))).to_string_lossy().to_string()).unwrap_or_else(|| t.to_string())
     };
-    let bytes = s.services.read_file(&path).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let bytes = s.services.read_file_bounded(&path, filmcraft_format::MAX_PROJECT_BYTES).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     let mut proj = filmcraft_format::decode(&bytes).map_err(|e| EngineError::Other(e.to_string()))?.project;
+    crate::doc_path::absolutize(&mut proj, Some(&path), crate::doc_path::FindMedia::of(s));
     if s.is_dirty() && !bool_p(p, "force").unwrap_or(false) {
         return Err(EngineError::Other("the project has unsaved changes: save it first, or pass {\"force\": true} to discard them".into()));
     }
@@ -675,6 +730,7 @@ fn new_from_template(s: &mut Session, p: &Value) -> Result<Value> {
     proj.name = name.clone();
     proj.root.name = name;
     s.project = std::sync::Arc::new(proj);
+    s.begin_document();
     s.history = Default::default();
     s.history.limit = 200;
     s.state = Session::default().state;
@@ -684,6 +740,8 @@ fn new_from_template(s: &mut Session, p: &Value) -> Result<Value> {
         s.previews.reset_temp();
     }
     s.media.clear();
+    s.media.clear_stored();
+    s.media.add_stored(&s.project, Some(path.as_str()));
     s.revision += 1;
     s.saved_revision = s.revision;
     s.events.push(crate::Event::ProjectChanged { revision: s.revision });
@@ -749,6 +807,9 @@ pub fn closure(p: &Project, roots: &[ItemId]) -> BTreeSet<ItemId> {
         }
         match &it.kind {
             ItemKind::Subclip { parent, .. } => todo.push(*parent),
+            ItemKind::Script(doc) => {
+                todo.extend(doc.slates.iter().flat_map(|slate| slate.takes.iter()).filter_map(|take| take.source));
+            }
             ItemKind::Sequence(q) => {
                 for t in q.all_tracks() {
                     todo.extend(t.items.iter().map(|i| i.item));
@@ -781,6 +842,8 @@ pub fn project_subset(p: &Project, keep: &BTreeSet<ItemId>) -> Project {
     prune(&mut out.root, keep);
     out.transcripts.retain(|id, _| keep.contains(id));
     out.narrations.retain(|id, _| keep.contains(id));
+    // a source graphic holds its item's text and metadata: it leaves with that item only
+    out.source_graphics.retain(|id, _| keep.contains(id));
     out.search_bins.clear();
     out
 }
@@ -802,7 +865,8 @@ fn export_selection(s: &mut Session, p: &Value) -> Result<Value> {
     let name = std::path::Path::new(&path).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| sub.name.clone());
     sub.name = name.clone();
     sub.root.name = name;
-    s.services.write_file(&path, &filmcraft_format::encode(&sub, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
+    let stored = crate::doc_path::project_for_document(&sub, Some(&path), |p| s.media.follow(p));
+    s.services.write_file(&path, &filmcraft_format::encode(&stored, false)).map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
     Ok(json!({"path": path, "items": keep.iter().map(|i| i.0).collect::<Vec<_>>()}))
 }
 
@@ -816,7 +880,8 @@ fn export_ale(s: &mut Session, p: &Value) -> Result<Value> {
         // the whole project, in Project panel order
         s.project.root.all_items(&mut items);
     }
-    let doc = filmcraft_interchange::ale::export_items(&s.project, &items);
+    let resolved = crate::doc_path::resolved_project(&s.project, |p| s.media.follow(p));
+    let doc = filmcraft_interchange::ale::export_items(&resolved, &items);
     if doc.rows.is_empty() {
         return Err(EngineError::Other("none of the items is a clip that can be logged".into()));
     }
@@ -838,8 +903,8 @@ pub fn info_json(name: &str, path: Option<&str>, info: &filmcraft_media::MediaIn
         "type": format!("{:?}", info.kind),
         "container": info.container,
         "fileSize": info.file_size,
-        "duration": {"ticks": info.duration.0, "seconds": secs, "timecode": filmcraft_time::format_timecode_frames(rate.frame_at(info.duration), rate, false)},
-        "startTimecode": info.start_timecode.map(|f| filmcraft_time::format_timecode_frames(f, rate, false)),
+        "duration": {"ticks": info.duration.0, "seconds": secs, "timecode": filmcraft_time::format_timecode_frames(rate.frame_at(info.duration), rate, info.drop_frame_timecode)},
+        "startTimecode": info.start_timecode.map(|f| filmcraft_time::format_timecode_frames(f, rate, info.drop_frame_timecode)),
         "dataRateKbps": info.file_size.filter(|_| secs > 0.0).map(|b| (b as f64 * 8.0 / secs / 1000.0).round()),
     });
     if let Some(vs) = &info.video {
@@ -848,6 +913,12 @@ pub fn info_json(name: &str, path: Option<&str>, info: &filmcraft_media::MediaIn
             "pixelAspectRatio": format!("{}:{}", vs.par.0, vs.par.1), "pixelFormat": vs.pixel_format, "alpha": vs.has_alpha,
             "bitrate": vs.bitrate, "color": format!("{:?} / {:?} / {:?}", vs.color.primaries, vs.color.transfer, vs.color.matrix),
         });
+        // The configuration, from which a dialog builds its translated label, and craft-media's
+        // English label of it, as `frameRate` and `frameRateLabel`.
+        if let Some(dv) = &vs.dolby_vision {
+            v["video"]["dolbyVision"] = json!(dv);
+            v["video"]["dolbyVisionLabel"] = json!(dv.label(String::from));
+        }
     }
     if let Some(a) = info.audio() {
         v["audio"] = json!({"codec": a.codec, "sampleRate": a.sample_rate, "channels": a.channels, "bitsPerSample": a.bits_per_sample});
@@ -935,8 +1006,16 @@ fn project_settings_general(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(a) = pair_p(p, "actionSafe") {
         st.action_safe = a;
     }
-    if st != s.project.settings {
-        s.edit("Project Settings", |pr, _| {
+    // The timeline and monitors read the sequence format. An older project may already
+    // store the requested format at project level while its sequence still shows timecode.
+    let update_display = str_p(p, "videoDisplay").is_some()
+        && TimeDisplay::VIDEO.contains(&st.video_display)
+        && s.active_sequence().is_some_and(|q| q.settings.display != st.video_display);
+    if st != s.project.settings || update_display {
+        s.edit("Project Settings", |pr, state| {
+            if update_display && let Some(q) = state.active_sequence.and_then(|id| pr.sequence_mut(id)) {
+                q.settings.display = st.video_display;
+            }
             pr.settings = st;
             Ok(())
         })?;
@@ -950,33 +1029,120 @@ pub fn scratch_paths(s: &Session) -> Value {
     let sc = &s.project.settings.scratch;
     let project_dir = s.path.as_deref().and_then(|p| std::path::Path::new(p).parent()).map(|d| d.to_string_lossy().to_string());
     let same = |o: &Option<String>| o.clone().or(project_dir.clone()).unwrap_or_else(|| "(data directory until the project is saved)".into());
+    let auto_save = match s.path.as_deref() {
+        Some(p) => trusted_scratch(sc.auto_save.as_deref(), Some(p), &s.prefs.auto_save.scratch_folders)
+            .unwrap_or_else(|| filmcraft_format::autosave::auto_save_dir(std::path::Path::new(p)))
+            .to_string_lossy()
+            .to_string(),
+        None => same(&None),
+    };
+    let scratch = |o: &Option<String>| {
+        trusted_scratch(o.as_deref(), s.path.as_deref(), &s.prefs.auto_save.scratch_folders)
+            .map(|d| d.to_string_lossy().to_string())
+            .unwrap_or_else(|| same(&None))
+    };
     json!({
-        "captured": {"setting": sc.captured, "path": same(&sc.captured)},
+        "captured": {"setting": sc.captured, "path": scratch(&sc.captured)},
         "videoPreviews": {"setting": sc.video_previews, "path": previews_dir(s).map(|d| d.to_string_lossy().to_string()).unwrap_or_else(|| same(&sc.video_previews))},
-        "audioPreviews": {"setting": sc.audio_previews, "path": same(&sc.audio_previews)},
-        "autoSave": {"setting": sc.auto_save, "path": sc.auto_save.clone().or_else(|| s.path.as_deref().map(|p| filmcraft_format::autosave::auto_save_dir(std::path::Path::new(p)).to_string_lossy().to_string())).unwrap_or_else(|| same(&None))},
+        "audioPreviews": {"setting": sc.audio_previews, "path": scratch(&sc.audio_previews)},
+        "autoSave": {"setting": sc.auto_save, "path": auto_save},
     })
 }
 
 /// Render previews folder of the open project: Scratch Disks ▸ Video Previews / `<project
 /// name>`, else `FilmCraft Previews/<project name>` next to the project (None while unsaved).
 pub fn previews_dir(s: &Session) -> Option<std::path::PathBuf> {
-    s.path.as_deref().map(|p| previews_dir_for(&s.project, p))
+    s.path.as_deref().map(|p| previews_dir_for(&s.project, p, &s.prefs.auto_save.scratch_folders))
 }
 
-/// [`previews_dir`] for `project` saved at `path`.
-pub fn previews_dir_for(project: &Project, path: &str) -> std::path::PathBuf {
-    match &project.settings.scratch.video_previews {
-        Some(d) if !d.is_empty() => {
+/// [`previews_dir`] for `project` saved at `path`; `chosen` as in [`trusted_scratch`].
+pub fn previews_dir_for(project: &Project, path: &str, chosen: &[String]) -> std::path::PathBuf {
+    match trusted_scratch(project.settings.scratch.video_previews.as_deref(), Some(path), chosen) {
+        Some(d) => {
             let stem = std::path::Path::new(path).file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "Untitled".into());
-            std::path::Path::new(d).join(stem)
+            d.join(stem)
         }
-        _ => crate::previews::dir_for_project(path),
+        None => crate::previews::dir_for_project(path),
     }
+}
+
+/// The Scratch Disks folder `dir` from the settings of the project saved at `project_path`, if
+/// FilmCraft may write there: a folder chosen in Project Settings ▸ Scratch Disks on this computer
+/// (`chosen`, kept in the preferences), or a folder inside the project's own folder. Other folders
+/// named in a project file, and paths [`crate::doc_path::resolve`] refuses (other computers,
+/// devices), give None: the default location.
+pub fn trusted_scratch(dir: Option<&str>, project_path: Option<&str>, chosen: &[String]) -> Option<std::path::PathBuf> {
+    let dir = dir.filter(|d| !d.is_empty())?;
+    let resolved = std::path::PathBuf::from(crate::doc_path::resolve(dir, project_path.map(std::path::Path::new)).ok()?);
+    if chosen.iter().any(|c| c == dir) {
+        return Some(resolved);
+    }
+    let project = std::path::absolute(project_path?).ok()?;
+    let root = project.parent().filter(|r| !r.as_os_str().is_empty())?;
+    inside(&resolved, root).then_some(resolved)
+}
+
+/// Whether `dir` lies inside `root`, also after following the links in the part that exists.
+fn inside(dir: &std::path::Path, root: &std::path::Path) -> bool {
+    use std::path::Component;
+    if !dir.starts_with(root) || dir.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+        return false;
+    }
+    let mut existing = dir;
+    while existing.symlink_metadata().is_err() {
+        let Some(up) = existing.parent() else { return false };
+        existing = up;
+    }
+    match (std::fs::canonicalize(existing), std::fs::canonicalize(root)) {
+        (Ok(real), Ok(real_root)) => real.starts_with(real_root),
+        _ => false,
+    }
+}
+
+/// Remember the Scratch Disks folders chosen in this session, so projects naming them may use
+/// them later (see [`trusted_scratch`]).
+pub(crate) fn remember_scratch_folders(s: &mut Session, dirs: &[String]) {
+    const KEEP: usize = 64;
+    let mut prefs = s.prefs.clone();
+    let list = &mut prefs.auto_save.scratch_folders;
+    for d in dirs {
+        list.retain(|x| x != d);
+        list.push(d.clone());
+    }
+    let excess = list.len().saturating_sub(KEEP);
+    list.drain(..excess);
+    if prefs != s.prefs
+        && let Err(e) = s.set_prefs(prefs)
+    {
+        log::warn!("saving preferences: {e}");
+    }
+}
+
+/// Log and tell the user once when the project just opened names Scratch Disks folders that
+/// FilmCraft will not write to (see [`trusted_scratch`]).
+pub(crate) fn warn_untrusted_scratch(s: &mut Session) {
+    let sc = &s.project.settings.scratch;
+    let ignored: Vec<String> = [&sc.auto_save, &sc.video_previews, &sc.captured, &sc.audio_previews]
+        .into_iter()
+        .filter_map(|d| d.as_deref().filter(|d| !d.is_empty()))
+        .filter(|d| trusted_scratch(Some(d), s.path.as_deref(), &s.prefs.auto_save.scratch_folders).is_none())
+        .map(str::to_string)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if ignored.is_empty() {
+        return;
+    }
+    let list = ignored.join(", ");
+    log::warn!("project scratch disks outside the project folder not used: {list}");
+    s.toast(format!(
+        "Scratch Disks: not using {list} (outside the project folder and not chosen on this computer). Auto-saves, previews and captured media go to the default location; choose the folder in Project Settings > Scratch Disks to use it."
+    ));
 }
 
 fn project_settings_scratch(s: &mut Session, p: &Value) -> Result<Value> {
     let mut sc = s.project.settings.scratch.clone();
+    let mut chosen = Vec::new();
     for (k, slot) in
         [("captured", &mut sc.captured), ("videoPreviews", &mut sc.video_previews), ("audioPreviews", &mut sc.audio_previews), ("autoSave", &mut sc.auto_save)]
     {
@@ -984,10 +1150,17 @@ fn project_settings_scratch(s: &mut Session, p: &Value) -> Result<Value> {
             None => {}
             Some(Value::Null) => *slot = None,
             Some(Value::String(x)) if x.is_empty() || x.eq_ignore_ascii_case("same as project") => *slot = None,
-            Some(Value::String(x)) => *slot = Some(x.clone()),
+            Some(Value::String(x)) => {
+                if let Err(crate::doc_path::NotFollowed::Refused(why)) = crate::doc_path::resolve(x, s.path.as_deref().map(std::path::Path::new)) {
+                    return Err(bad("file.projectSettings.scratchDisks", format!("`{k}` must be a folder on this computer: {why}")));
+                }
+                chosen.push(x.clone());
+                *slot = Some(x.clone());
+            }
             Some(_) => return Err(bad("file.projectSettings.scratchDisks", format!("`{k}` is a folder path or null"))),
         }
     }
+    remember_scratch_folders(s, &chosen);
     if sc != s.project.settings.scratch {
         s.edit("Scratch Disks", |pr, _| {
             pr.settings.scratch = sc;
@@ -1002,6 +1175,21 @@ fn project_settings_scratch(s: &mut Session, p: &Value) -> Result<Value> {
 // Edit Original, clip items
 // ---------------------------------------------------------------------------------------------
 
+/// Whether Edit Original may hand `path` to the system's default app: a regular file (after
+/// following links) whose name, and the name it links to, have an extension the importer takes.
+/// Anything else (a folder or app bundle, a script, a shortcut, a launcher) is refused.
+pub(crate) fn openable_original(path: &str) -> std::result::Result<(), String> {
+    let name = std::path::Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    let real = std::fs::canonicalize(path).map_err(|e| format!("can't open “{name}”: {e}"))?;
+    if !real.is_file() {
+        return Err(format!("“{name}” is not a file"));
+    }
+    if !filmcraft_media::is_importable(std::path::Path::new(path)) || !filmcraft_media::is_importable(&real) {
+        return Err(format!("Edit Original opens media files only; “{name}” is not one"));
+    }
+    Ok(())
+}
+
 fn edit_original(s: &mut Session, p: &Value) -> Result<Value> {
     let mut paths = Vec::new();
     for id in targets(s, p) {
@@ -1011,8 +1199,16 @@ fn edit_original(s: &mut Session, p: &Value) -> Result<Value> {
             paths.push(path.to_string());
         }
     }
+    // the files as media access resolves them: a stored path it refuses is not handed to the system
+    let paths = paths
+        .iter()
+        .map(|path| s.media.follow(path).map_err(|why| bad("edit.editOriginal", format!("{path} is not opened: {why}"))))
+        .collect::<Result<Vec<String>>>()?;
     if paths.is_empty() {
         return Err(EngineError::Other("select a clip with a media file".into()));
+    }
+    for path in &paths {
+        openable_original(path).map_err(|e| bad("edit.editOriginal", e))?;
     }
     Ok(json!({"paths": paths}))
 }
@@ -1041,19 +1237,6 @@ fn edit_offline(s: &mut Session, p: &Value) -> Result<Value> {
     })?;
     let it = s.project.item(id).ok_or_else(|| bad("clip.editOffline", "no such item"))?;
     Ok(json!({"item": id.0, "name": it.name, "metadata": it.metadata}))
-}
-
-fn source_settings(s: &mut Session, p: &Value) -> Result<Value> {
-    let id = targets(s, p).into_iter().find(|i| media_of(&s.project, *i).is_some()).ok_or_else(|| EngineError::Other("select a clip".into()))?;
-    let (_, m) = media_of(&s.project, id).ok_or_else(|| EngineError::Other("select a clip".into()))?;
-    let codec = m.info.video.as_ref().map(|v| v.codec.clone()).or_else(|| m.info.audio().map(|a| a.codec.clone())).unwrap_or_default();
-    Ok(json!({
-        "item": id.0,
-        "codec": codec,
-        "container": m.info.container,
-        "settings": [],
-        "message": format!("{} has no source settings in FilmCraft. Source settings apply to camera raw formats (R3D, ARRIRAW, CinemaDNG, ProRes RAW…), which FilmCraft does not decode.", if codec.is_empty() { "This clip".to_string() } else { codec.to_uppercase() }),
-    }))
 }
 
 fn xml_escape(s: &str) -> String {
@@ -1091,7 +1274,15 @@ fn update_metadata(s: &mut Session, p: &Value) -> Result<Value> {
     for id in targets(s, p) {
         let Some(it) = s.project.item(id) else { continue };
         let Some(path) = media_of(&s.project, id).and_then(|(_, m)| file_path(m)) else { continue };
-        let side = sidecar_path(path);
+        // the media file as media access resolves it: a refused stored path gets no sidecar written beside it
+        let file = match s.media.follow(path) {
+            Ok(file) => file,
+            Err(why) => {
+                skipped.push(json!({"item": id.0, "path": path, "reason": format!("{path} is not opened: {why}")}));
+                continue;
+            }
+        };
+        let side = sidecar_path(&file);
         if let Ok(old) = s.services.read_file(&side)
             && !String::from_utf8_lossy(&old).contains("xmp:CreatorTool=\"FilmCraft\"")
         {
@@ -1127,6 +1318,10 @@ fn generate_waveform(s: &mut Session, p: &Value) -> Result<Value> {
 /// (taken from the outgoing clip's tail) and get the default transitions over the overlap. One
 /// undo step.
 fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
+    s.one_undo_step_or_none("Automate to Sequence", |s| place_selection(s, p))
+}
+
+fn place_selection(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "clip.automateToSequence";
     let ordering = str_p(p, "ordering").unwrap_or("sort");
     let placement = str_p(p, "placement").unwrap_or("sequentially");
@@ -1171,7 +1366,8 @@ fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
         let d = rate.tick_of(rate.frame_at(r.duration + Tick(fd.0 / 2)).max(1));
         plan.push((*id, TimeRange::new(r.start, d)));
     }
-    // destinations
+    // destinations. `cut_overlap[k]` is the overlap between clip k and k+1 (placement-clamped).
+    let mut cut_overlap: Vec<Tick> = Vec::new();
     let starts: Vec<Tick> = if placement == "unnumberedMarkers" {
         let mut m: Vec<Tick> = q.markers.iter().filter(|m| m.name.is_empty() && m.kind == MarkerKind::Comment).map(|m| rate.snap(m.start)).collect();
         m.sort();
@@ -1189,6 +1385,7 @@ fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
             if k > 0 {
                 let prev = plan[k - 1].1.duration;
                 let ov = overlap.min(Tick(prev.0 / 2)).min(Tick(r.duration.0 / 2));
+                cut_overlap.push(ov);
                 at -= rate.snap(ov);
             }
             v.push(at);
@@ -1196,7 +1393,6 @@ fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
         }
         v
     };
-    let n0 = s.history.undo.len();
     // insert: open room first (sync-locked / destination tracks ripple), then overwrite into it
     if method == "insert" && placement == "sequentially" {
         let first = starts[0];
@@ -1214,24 +1410,13 @@ fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
     }
     let mut placed = Vec::new();
-    let mut result: Result<()> = Ok(());
     for (k, ((id, r), at)) in plan.iter().zip(&starts).enumerate() {
         let insert = method == "insert" && placement == "unnumberedMarkers";
-        match crate::commands::place_item(s, *id, *r, *at, vdest, adest, insert, "Automate to Sequence", None) {
-            Ok(ids) => placed.push((k, ids)),
-            Err(e) => {
-                result = Err(e);
-                break;
-            }
-        }
-    }
-    if let Err(e) = result {
-        // undo everything this command did
-        while s.history.undo.len() > n0 {
-            s.undo();
-        }
-        s.history.redo.clear();
-        return Err(e);
+        let ids = crate::commands::place_item(
+            s,
+            crate::commands::ItemPlacement { item: *id, range: *r, at: *at, vdest, adest, insert, label: "Automate to Sequence", audio_split: None },
+        )?;
+        placed.push((k, ids));
     }
     // default transitions over the overlaps (and at the cuts when there is no overlap)
     let vt = bool_p(p, "videoTransition").unwrap_or(true);
@@ -1239,25 +1424,27 @@ fn automate_to_sequence(s: &mut Session, p: &Value) -> Result<Value> {
     let mut transitions = 0;
     if placement == "sequentially" && (vt || at) {
         let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+        let default_frames = s.project.settings.default_transition_duration_frames;
         let mut edges = Vec::new();
-        for (_, ids) in placed.iter().skip(1) {
+        for ((_, ids), ov) in placed.iter().skip(1).zip(cut_overlap.iter().chain(std::iter::repeat(&overlap))) {
+            let frames = if *ov > Tick::ZERO { rate.frame_at(*ov) } else { default_frames };
             for c in ids {
                 let Some((tid, _)) = q.find_item(*c) else { continue };
                 let kind = q.track(tid).map(|t| t.kind);
-                if (kind == Some(TrackKind::Video) && vt) || (kind == Some(TrackKind::Audio) && at) {
-                    edges.push((*c, kind == Some(TrackKind::Video)));
-                }
+                let cmd = match kind {
+                    Some(TrackKind::Video) if vt => "sequence.applyVideoTransition",
+                    Some(TrackKind::Audio) if at => "sequence.applyAudioTransition",
+                    _ => continue,
+                };
+                edges.push((cmd, *c, frames));
             }
         }
-        let frames = if overlap > Tick::ZERO { rate.frame_at(overlap) } else { s.project.settings.default_transition_duration_frames };
-        for (c, video) in edges {
-            let id = if video { "sequence.applyVideoTransition" } else { "sequence.applyAudioTransition" };
-            if s.execute(id, json!({"clip": c.0, "edge": "in", "frames": frames})).is_ok() {
+        for (cmd, c, frames) in edges {
+            if s.execute(cmd, json!({"clip": c.0, "edge": "in", "frames": frames})).is_ok() {
                 transitions += 1;
             }
         }
     }
-    crate::clip_ops::collapse_history(s, n0, "Automate to Sequence");
     let clips: Vec<u64> = placed.iter().flat_map(|(_, ids)| ids.iter().map(|c| c.0)).collect();
     s.state.selection = clips.iter().map(|c| filmcraft_project::ClipId(*c)).collect();
     Ok(json!({"placed": placed.len(), "clips": clips, "transitions": transitions, "starts": starts.iter().map(|t| t.0).collect::<Vec<_>>()}))
@@ -1279,7 +1466,7 @@ pub fn system_report() -> Value {
         "family": std::env::consts::FAMILY,
         "arch": std::env::consts::ARCH,
         "cpuThreads": cpus,
-        "decoders": ["H.264 (AVC)", "H.265 (HEVC) Main / Main 10", "VP9", "AV1 Main", "Apple ProRes", "Avid DNxHD / DNxHR", "Motion JPEG", "AAC-LC", "Opus", "PCM"],
+        "decoders": ["H.264 (AVC)", "H.265 (HEVC) Main / Main 10", "VP8", "VP9", "AV1 Main", "Apple ProRes", "Avid DNxHD / DNxHR", "Motion JPEG", "AAC-LC", "Opus", "PCM"],
         "containers": ["MP4 / MOV (ISO BMFF)", "Matroska / WebM", "WAV", "PNG / JPEG stills"],
         "exportFormats": formats,
         "speechToText": crate::transcript::speech_available(),
@@ -1291,5 +1478,4 @@ pub fn system_report() -> Value {
 }
 
 #[cfg(test)]
-#[path = "project_tools_tests.rs"]
 mod tests;

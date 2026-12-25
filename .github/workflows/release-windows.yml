@@ -1,0 +1,173 @@
+name: Release Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    name: Build & package Windows x64 portable release
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      FILMCRAFT_REQUIRE_WINRES: '1'
+      RUST_MIN_STACK: '8388608'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate Daily CS Nades templates
+        run: node scripts/validate_dcn_templates.mjs
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify branding contracts
+        run: |
+          python -m pip install Pillow==12.3.0
+          python scripts/check_branding.py
+          python scripts/check_brand_rename.py
+
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build FilmStrike and filmcraft-cli (release)
+        run: cargo build --release --locked -p filmcraft -p filmcraft-cli
+
+      - name: Package portable ZIP and build-manifest.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $cargoToml = Get-Content -Path 'Cargo.toml' -Raw
+          $versionMatch = [regex]::Match($cargoToml, '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
+          if (-not $versionMatch.Success) {
+            throw 'Could not extract [workspace.package].version from Cargo.toml'
+          }
+          $appVersion = $versionMatch.Groups[1].Value
+          $gitCommit = (git rev-parse HEAD).Trim()
+          $releaseTag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$appVersion" }
+          $builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+          $distDir = Join-Path $PWD 'dist'
+          $stageDir = Join-Path $distDir 'FilmStrike'
+          if (Test-Path $distDir) {
+            Remove-Item -Recurse -Force $distDir
+          }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $stageDir 'templates\daily-cs-nades') | Out-Null
+
+          $editorSrc = 'target\release\filmcraft.exe'
+          $cliSrc = 'target\release\filmcraft-cli.exe'
+          if (-not (Test-Path $editorSrc)) { throw "Missing built editor binary: $editorSrc" }
+          if (-not (Test-Path $cliSrc)) { throw "Missing built CLI binary: $cliSrc" }
+
+          $editorDst = Join-Path $stageDir 'filmstrike.exe'
+          $cliDst = Join-Path $stageDir 'filmcraft-cli.exe'
+          Copy-Item -Path $editorSrc -Destination $editorDst -Force
+          Copy-Item -Path $cliSrc -Destination $cliDst -Force
+
+          Copy-Item -Path 'assets\templates\daily-cs-nades\*.fcgt' -Destination (Join-Path $stageDir 'templates\daily-cs-nades') -Force
+          foreach ($doc in @('strike-app.json', 'README.md', 'ATTRIBUTION.md', 'SOURCE_SCOPE.md', 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE')) {
+            if (Test-Path $doc) {
+              Copy-Item -Path $doc -Destination (Join-Path $stageDir $doc) -Force
+            }
+          }
+
+          $editorSha = (Get-FileHash -Algorithm SHA256 -Path $editorDst).Hash.ToLowerInvariant()
+          $cliSha = (Get-FileHash -Algorithm SHA256 -Path $cliDst).Hash.ToLowerInvariant()
+          $editorSize = (Get-Item -Path $editorDst).Length
+          $cliSize = (Get-Item -Path $cliDst).Length
+
+          # Schema compatible with DemoStrike filmstrike_locator.rs (integer version=1, lowercase 64-hex sha256)
+          # and PWDS-Strike-Launcher release feed (Gerbzz/FilmStrike).
+          $manifest = [ordered]@{
+            version     = 1
+            appVersion  = $appVersion
+            name        = 'FilmStrike'
+            repo        = 'Gerbzz/FilmStrike'
+            tag         = $releaseTag
+            commit      = $gitCommit
+            target      = 'x86_64-pc-windows-msvc'
+            builtAt     = $builtAt
+            portableZip = 'FilmStrike-windows-x64.zip'
+            binaries    = [ordered]@{
+              'filmstrike.exe' = [ordered]@{
+                sha256    = $editorSha
+                version   = $appVersion
+                commit    = $gitCommit
+                sizeBytes = $editorSize
+              }
+              'filmcraft-cli.exe' = [ordered]@{
+                sha256    = $cliSha
+                version   = $appVersion
+                commit    = $gitCommit
+                sizeBytes = $cliSize
+              }
+            }
+          }
+
+          $manifestJson = ($manifest | ConvertTo-Json -Depth 6) + "`n"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path $stageDir 'build-manifest.json'), $manifestJson, $utf8NoBom)
+          [System.IO.File]::WriteAllText((Join-Path $distDir 'build-manifest.json'), $manifestJson, $utf8NoBom)
+
+          $zipPath = Join-Path $distDir 'FilmStrike-windows-x64.zip'
+          Compress-Archive -Path (Join-Path $stageDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
+          $zipSha = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+
+          $sums = @(
+            "$zipSha  FilmStrike-windows-x64.zip"
+            "$editorSha  filmstrike.exe"
+            "$cliSha  filmcraft-cli.exe"
+          ) -join "`n"
+          [System.IO.File]::WriteAllText((Join-Path $distDir 'SHA256SUMS.txt'), $sums + "`n", $utf8NoBom)
+
+          Write-Host "Packaged FilmStrike v$appVersion ($gitCommit)"
+          Write-Host "  FilmStrike-windows-x64.zip: $zipSha"
+          Write-Host "  filmstrike.exe:             $editorSha"
+          Write-Host "  filmcraft-cli.exe:          $cliSha"
+
+      - name: Upload Windows portable release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FilmStrike-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/FilmStrike-windows-x64.zip
+            dist/build-manifest.json
+            dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          draft: false
+          generate_release_notes: true
+          files: |
+            dist/FilmStrike-windows-x64.zip
+            dist/build-manifest.json
+            dist/SHA256SUMS.txt

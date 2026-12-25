@@ -35,6 +35,8 @@
 //! The built-in templates ([`builtin_templates`]) are original designs made for FilmCraft in code
 //! (no image, font or template files), under the project licence.
 
+use std::collections::{HashMap, HashSet};
+
 use filmcraft_geom::Vec2;
 use filmcraft_time::{TICKS_PER_SECOND, Tick};
 use serde::{Deserialize, Serialize};
@@ -221,12 +223,12 @@ pub enum TemplateError {
     Invalid(String),
 }
 
-/// Lower-case slug of a name (`My Lower Third` → `my-lower-third`).
+/// Lower-case slug of a name (`My Lower Third` → `my-lower-third`), retaining Unicode letters and digits.
 pub fn slug(name: &str) -> String {
     let mut s = String::new();
     for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            s.push(c.to_ascii_lowercase());
+        if c.is_alphanumeric() {
+            s.extend(c.to_lowercase());
         } else if !s.ends_with('-') && !s.is_empty() {
             s.push('-');
         }
@@ -278,24 +280,22 @@ impl GraphicsTemplate {
         if self.canvas[0] == 0 || self.canvas[1] == 0 || self.canvas[0] > 16384 || self.canvas[1] > 16384 {
             return bad(format!("bad canvas size {:?}", self.canvas));
         }
-        let mut uids = Vec::new();
+        let mut layers = HashMap::with_capacity(self.layers.len());
         for (i, l) in self.layers.iter().enumerate() {
             if !graphic::is_layer(l) {
                 return bad(format!("layer {i} is `{}`, not a graphic layer", l.effect));
             }
             let uid = layer_uid(l);
-            if uid == 0 || uids.contains(&uid) {
+            if uid == 0 || layers.insert(uid, l).is_some() {
                 return bad(format!("layer {i} has no unique uid"));
             }
-            uids.push(uid);
         }
-        let mut ids = Vec::new();
+        let mut ids = HashSet::with_capacity(self.controls.len());
         for c in &self.controls {
-            if c.id.is_empty() || ids.contains(&c.id) {
+            if c.id.is_empty() || !ids.insert(c.id.as_str()) {
                 return bad(format!("control `{}` has no unique id", c.name));
             }
-            ids.push(c.id.clone());
-            let Some(l) = self.layers.iter().find(|l| layer_uid(l) == c.layer) else {
+            let Some(l) = layers.get(&c.layer) else {
                 return bad(format!("control `{}` points at a missing layer", c.name));
             };
             if c.param != "enabled" && !l.params.contains_key(&c.param) {
@@ -312,7 +312,8 @@ impl GraphicsTemplate {
 
     /// The layers and settings for a graphic clip on a `canvas`-sized frame. When the frame size
     /// differs from the template's, the layers are scaled uniformly (fit) and centred, and pin
-    /// distances scale with them. The result links back to the template.
+    /// distances scale with them. Both scale axes, including keyframes, are fitted even when
+    /// Uniform Scale is off. The result links back to the template.
     pub fn instantiate(&self, canvas: (u32, u32)) -> (Vec<EffectInstance>, GraphicMeta) {
         let (w, h) = (canvas.0 as f64, canvas.1 as f64);
         let (tw, th) = (self.canvas[0] as f64, self.canvas[1] as f64);
@@ -321,17 +322,28 @@ impl GraphicsTemplate {
         let mut layers = self.layers.clone();
         if (s - 1.0).abs() > 1e-9 || off.x.abs() > 1e-9 || off.y.abs() > 1e-9 {
             for l in &mut layers {
+                // Imported layers can omit parameters and rely on definition defaults. Make
+                // both scale axes explicit before fitting so those defaults are scaled too.
+                if let Some(def) = l.def() {
+                    for key in ["scale", "scale_width"] {
+                        if let Some(param) = def.param(key) {
+                            l.params.entry(key.to_string()).or_insert_with(|| Param::new(param.default.clone()));
+                        }
+                    }
+                }
                 if let Some(p) = l.params.get_mut("position") {
                     p.map_values(|v| match v {
                         ParamValue::Vec2(q) if !q.x.is_nan() => ParamValue::Vec2(Vec2::new(q.x * s + off.x, q.y * s + off.y)),
                         o => o,
                     });
                 }
-                if let Some(p) = l.params.get_mut("scale") {
-                    p.map_values(|v| match v {
-                        ParamValue::Float(x) => ParamValue::Float(x * s),
-                        o => o,
-                    });
+                for key in ["scale", "scale_width"] {
+                    if let Some(p) = l.params.get_mut(key) {
+                        p.map_values(|v| match v {
+                            ParamValue::Float(x) => ParamValue::Float(x * s),
+                            o => o,
+                        });
+                    }
                 }
                 if let Some(pin) = l.layer.as_mut().and_then(|x| x.pin.as_mut()) {
                     pin.offsets.iter_mut().for_each(|o| *o *= s);
@@ -350,14 +362,8 @@ pub fn layer_uid(e: &EffectInstance) -> u64 {
 }
 
 /// Give every layer without a uid a fresh one (unique among `layers`).
-pub fn ensure_uids(layers: &mut [EffectInstance]) {
-    let mut next = layers.iter().map(layer_uid).max().unwrap_or(0) + 1;
-    for l in layers.iter_mut() {
-        if layer_uid(l) == 0 {
-            l.layer.get_or_insert_with(Default::default).uid = next;
-            next += 1;
-        }
-    }
+pub fn ensure_uids(layers: &mut [EffectInstance]) -> bool {
+    graphic::ensure_layer_uids(layers)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -382,14 +388,22 @@ pub fn base64_encode(data: &[u8]) -> String {
 }
 
 pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    // Strict standard base64: four characters per group, padding only at the very end (one or
+    // two `=`), and no data after it. A stray `=` used to stop the decoder early and return a
+    // truncated payload, which for a packed analysis reads as a valid shorter path.
+    let clean: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if !clean.len().is_multiple_of(4) {
+        return None;
+    }
+    let pad = clean.iter().rev().take_while(|&&b| b == b'=').count();
+    if pad > 2 || clean[..clean.len() - pad].contains(&b'=') {
+        return None;
+    }
+    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
     let mut acc = 0u32;
     let mut bits = 0;
-    for b in s.bytes().filter(|b| !b.is_ascii_whitespace()) {
-        if b == b'=' {
-            break;
-        }
-        let v = B64.iter().position(|&x| x == b)? as u32;
+    for b in &clean[..clean.len() - pad] {
+        let v = B64.iter().position(|&x| x == *b)? as u32;
         acc = acc << 6 | v;
         bits += 6;
         if bits >= 8 {
@@ -531,6 +545,25 @@ pub fn builtin_templates() -> Vec<GraphicsTemplate> {
                 ctl("rule_color", "Rule Color", 2, "fill_color"),
                 ctl("font", "Font", 1, "font"),
                 slider("name_size", "Name Size", 1, "size", 24.0, 140.0),
+            ],
+        ));
+    }
+    // A single text layer for a plain title.
+    {
+        let mut title = text(1, "Title", "Title", (960.0, 540.0), 156.0, "Regular");
+        set(&mut title, "align", ParamValue::Choice(1));
+        v.push(builtin(
+            "title-basic",
+            "Title – Basic",
+            "Titles",
+            "A centered title with a single editable text layer.",
+            5,
+            vec![title],
+            vec![
+                ctl("title", "Title", 1, "text"),
+                ctl("font", "Font", 1, "font"),
+                slider("title_size", "Title Size", 1, "size", 24.0, 240.0),
+                ctl("text_color", "Text Color", 1, "fill_color"),
             ],
         ));
     }
@@ -745,6 +778,16 @@ mod tests {
     }
 
     #[test]
+    fn template_slugs_preserve_non_ascii_names() {
+        assert_eq!(slug("片头"), "片头");
+        assert_eq!(slug("片尾"), "片尾");
+        assert_eq!(slug("Écran Été"), "écran-été");
+        assert_eq!(slug("My Lower Third!"), "my-lower-third");
+        assert_eq!(slug(" ../片头\\片尾! "), "片头-片尾");
+        assert_eq!(slug("---"), "template");
+    }
+
+    #[test]
     fn instantiates_on_other_frame_sizes() {
         let t = builtin_templates().into_iter().find(|t| t.id == "builtin:title-centered").unwrap();
         let (same, meta) = t.instantiate((1920, 1080));
@@ -760,5 +803,271 @@ mod tests {
         assert_eq!(slug("My Lower Third!"), "my-lower-third");
         assert_eq!(ControlKind::for_param("background_opacity"), ControlKind::Slider);
         assert_eq!(ControlKind::for_param("shadow"), ControlKind::Checkbox);
+    }
+
+    #[test]
+    fn instantiates_nonuniform_layers_with_both_axes_fitted() {
+        let position = Vec2::new(1920.0, 1080.0);
+        let mut t = GraphicsTemplate {
+            canvas: [3840, 2160],
+            layers: vec![new_text_layer("Lower third", position, 100.0), new_shape_layer(0, position, Vec2::new(400.0, 100.0), Vec::new())],
+            ..Default::default()
+        };
+        for uniform in [false, true] {
+            for layer in &mut t.layers {
+                set(layer, "uniform_scale", ParamValue::Bool(uniform));
+                set(layer, "scale", ParamValue::Float(50.0));
+                set(layer, "scale_width", ParamValue::Float(150.0));
+            }
+            let original = t.clone();
+            for (canvas, fit) in [((3840, 2160), 1.0), ((1920, 1080), 0.5), ((1080, 1920), 0.28125), ((7680, 4320), 2.0)] {
+                let (layers, _) = t.instantiate(canvas);
+                for layer in &layers {
+                    let spec = graphic::eval_layer(layer, Tick::ZERO, canvas).unwrap();
+                    let width = if uniform { 0.5 } else { 1.5 };
+                    assert_eq!(spec.transform.scale, Vec2::new(width * fit, 0.5 * fit));
+                    assert_eq!(spec.transform.position, Vec2::new(canvas.0 as f64 / 2.0, canvas.1 as f64 / 2.0));
+                    // Keep the independent width fitted even while Uniform Scale hides it.
+                    assert_eq!(layer.params["scale_width"].value, ParamValue::Float(150.0 * fit));
+                }
+            }
+            assert_eq!(t, original);
+        }
+    }
+
+    #[test]
+    fn instantiates_imported_layers_with_omitted_scale_defaults() {
+        for omitted in [&["scale"][..], &["scale_width"][..], &["scale", "scale_width"][..]] {
+            for uniform in [false, true] {
+                let position = Vec2::new(1920.0, 1080.0);
+                let mut t = GraphicsTemplate {
+                    name: "Imported defaults".into(),
+                    canvas: [3840, 2160],
+                    layers: vec![new_text_layer("Reveal", position, 100.0), new_shape_layer(0, position, Vec2::new(400.0, 100.0), Vec::new())],
+                    ..Default::default()
+                };
+                ensure_uids(&mut t.layers);
+                for layer in &mut t.layers {
+                    set(layer, "uniform_scale", ParamValue::Bool(uniform));
+                    for (key, start, end) in [("scale", 50.0, 100.0), ("scale_width", 150.0, 200.0)] {
+                        if omitted.contains(&key) {
+                            layer.params.remove(key);
+                        } else {
+                            let mut param = Param::new(ParamValue::Float(start));
+                            param.put_keyframe(Tick::ZERO, ParamValue::Float(start));
+                            param.put_keyframe(Tick(TICKS_PER_SECOND), ParamValue::Float(end));
+                            layer.params.insert(key.into(), param);
+                        }
+                    }
+                }
+                let imported = GraphicsTemplate::from_bytes(t.to_json().as_bytes()).unwrap();
+                assert_eq!(imported, t);
+                for (canvas, fit) in [((1920, 1080), 0.5), ((1080, 1920), 0.28125), ((7680, 4320), 2.0)] {
+                    let (layers, _) = imported.instantiate(canvas);
+                    for (placed, original) in layers.iter().zip(&imported.layers) {
+                        for key in omitted {
+                            assert!(!original.params.contains_key(*key));
+                            assert_eq!(placed.params[*key].value, ParamValue::Float(100.0 * fit));
+                            assert!(placed.params[*key].keyframes.is_empty());
+                        }
+                        for time in [Tick::ZERO, Tick(TICKS_PER_SECOND / 2), Tick(TICKS_PER_SECOND)] {
+                            let before = graphic::eval_layer(original, time, (3840, 2160)).unwrap();
+                            let after = graphic::eval_layer(placed, time, canvas).unwrap();
+                            assert_eq!(after.transform.scale, Vec2::new(before.transform.scale.x * fit, before.transform.scale.y * fit));
+                        }
+                    }
+                }
+                assert_eq!(imported, t);
+            }
+        }
+    }
+
+    #[test]
+    fn instantiates_animated_width_with_timing_and_interpolation_preserved() {
+        use crate::keyframe::{Interpolation, Keyframe};
+
+        let mut layer = new_text_layer("Reveal", Vec2::new(1920.0, 1080.0), 100.0);
+        set(&mut layer, "uniform_scale", ParamValue::Bool(false));
+        let end = Tick(TICKS_PER_SECOND);
+        for interp in [Interpolation::Linear, Interpolation::Hold] {
+            let mut first = Keyframe::new(Tick::ZERO, ParamValue::Float(0.0));
+            first.interp = interp;
+            let last = Keyframe::new(end, ParamValue::Float(200.0));
+            let width = Param { value: ParamValue::Float(100.0), keyframes: vec![first, last] };
+            layer.params.insert("scale_width".into(), width.clone());
+            let t = GraphicsTemplate { canvas: [3840, 2160], layers: vec![layer.clone()], ..Default::default() };
+            for (canvas, fit) in [((1920, 1080), 0.5), ((1080, 1920), 0.28125), ((7680, 4320), 2.0)] {
+                let (layers, _) = t.instantiate(canvas);
+                let placed = &layers[0];
+                let scaled = &placed.params["scale_width"];
+                assert_eq!(scaled.value, ParamValue::Float(100.0 * fit));
+                assert_eq!(scaled.keyframes.len(), width.keyframes.len());
+                for (key, original) in scaled.keyframes.iter().zip(&width.keyframes) {
+                    let mut restored = key.clone();
+                    restored.value = original.value.clone();
+                    assert_eq!(&restored, original);
+                }
+                let midpoint = if interp == Interpolation::Hold { 0.0 } else { fit };
+                for (time, expected_width) in [(Tick::ZERO, 0.0), (Tick(TICKS_PER_SECOND / 2), midpoint), (end, 2.0 * fit)] {
+                    let spec = graphic::eval_layer(placed, time, canvas).unwrap();
+                    assert_eq!(spec.transform.scale, Vec2::new(expected_width, fit));
+                }
+            }
+            assert_eq!(t.layers[0].params["scale_width"], width);
+        }
+    }
+
+    fn load_dcn_template(file: &str) -> GraphicsTemplate {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/daily-cs-nades").join(file);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        let t = GraphicsTemplate::from_bytes(&bytes).unwrap_or_else(|e| panic!("parse {file}: {e}"));
+        t.validate().unwrap_or_else(|e| panic!("validate {file}: {e}"));
+        let round_trip = GraphicsTemplate::from_bytes(t.to_json().as_bytes()).unwrap_or_else(|e| panic!("round-trip {file}: {e}"));
+        assert_eq!(round_trip, t, "{file}: JSON round-trip mismatch");
+        t
+    }
+
+    fn assert_dcn_common(t: &GraphicsTemplate, expected_canvas: [u32; 2], expected_controls: &[&str]) {
+        assert_eq!(t.format, TEMPLATE_FORMAT);
+        assert_eq!(t.version, TEMPLATE_VERSION);
+        assert_eq!(t.canvas, expected_canvas);
+        // Trap T-20: exact 4.000 seconds = 240 frames @ 60 fps.
+        assert_eq!(t.duration, Tick(4 * TICKS_PER_SECOND));
+        assert_eq!(filmcraft_time::FrameRate::FPS_60.frame_at(t.duration), 240);
+        assert_eq!(filmcraft_time::FrameRate::FPS_60.snap_nearest(t.duration), t.duration);
+        // Trap T-58: built-in Inter font only, zero embedded fonts.
+        assert!(t.resources.fonts.is_empty(), "embedded fonts are forbidden (Trap T-58)");
+        let bundled_styles = ["Regular", "Medium", "SemiBold", "Bold", "Italic"];
+        let mut has_strike_orange = false;
+        for l in &t.layers {
+            if l.effect == graphic::TEXT_LAYER {
+                assert_eq!(l.params.get("font").map(|p| &p.value), Some(&ParamValue::Text("Inter".into())));
+                let Some(ParamValue::Text(style)) = l.params.get("font_style").map(|p| &p.value) else {
+                    panic!("missing font_style on text layer");
+                };
+                assert!(bundled_styles.contains(&style.as_str()), "non-bundled Inter style `{style}`");
+                if let Some(extra) = &l.layer {
+                    for run in &extra.runs {
+                        assert!(run.style.font.as_deref().is_none_or(|f| f == "Inter"));
+                    }
+                }
+            } else if l.effect == graphic::SHAPE_LAYER
+                && let Some(ParamValue::Color(c)) = l.params.get("fill_color").map(|p| &p.value)
+            {
+                let rgb = ((c[0] * 255.0).round() as u8, (c[1] * 255.0).round() as u8, (c[2] * 255.0).round() as u8);
+                if rgb == (0xf9, 0x73, 0x16) {
+                    has_strike_orange = true;
+                }
+            }
+        }
+        assert!(has_strike_orange, "expected #f97316 Strike orange accent bar");
+        let names: Vec<&str> = t.controls.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, expected_controls);
+        for c in &t.controls {
+            assert_eq!(c.kind, ControlKind::Text);
+            assert_eq!(c.param, "text");
+        }
+    }
+
+    fn assert_title_safe(t: &GraphicsTemplate, canvas: (u32, u32), margin_x: f64, margin_y: f64) {
+        let (max_x, max_y) = (canvas.0 as f64 - margin_x, canvas.1 as f64 - margin_y);
+        for l in &t.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, canvas).unwrap();
+            if matches!(spec.content, graphic::LayerContent::Shape(_)) && spec.name == "Backdrop" {
+                continue;
+            }
+            match spec.content {
+                graphic::LayerContent::Shape(sh) => {
+                    let left = spec.transform.position.x - sh.size.0 as f64 / 2.0;
+                    let right = spec.transform.position.x + sh.size.0 as f64 / 2.0;
+                    let top = spec.transform.position.y - sh.size.1 as f64 / 2.0;
+                    let bottom = spec.transform.position.y + sh.size.1 as f64 / 2.0;
+                    assert!(
+                        left >= margin_x && right <= max_x && top >= margin_y && bottom <= max_y,
+                        "shape `{}` outside safe area: ({left},{top})..({right},{bottom})",
+                        spec.name
+                    );
+                }
+                graphic::LayerContent::Text(tp) => {
+                    let x = spec.transform.position.x;
+                    let top = spec.transform.position.y - tp.size as f64;
+                    let bottom = spec.transform.position.y + tp.size as f64 * 0.3;
+                    assert!(
+                        x >= margin_x && x <= max_x && top >= margin_y && bottom <= max_y,
+                        "text `{}` outside safe area: x={x} y={top}..{bottom}",
+                        spec.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn daily_cs_nades_templates_conform_to_schema_and_constraints() {
+        let lower = load_dcn_template("dcn-lower-third.fcgt");
+        assert_dcn_common(&lower, [1920, 1080], &["Callout", "Player", "Team", "Throw"]);
+        assert_title_safe(&lower, (1920, 1080), 48.0, 54.0);
+
+        let short = load_dcn_template("dcn-short-title.fcgt");
+        assert_dcn_common(&short, [1080, 1920], &["Callout", "Player", "Team", "Throw"]);
+        for l in &short.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, (1080, 1920)).unwrap();
+            match spec.content {
+                graphic::LayerContent::Shape(sh) => {
+                    let top = spec.transform.position.y - sh.size.1 as f64 / 2.0;
+                    let bottom = spec.transform.position.y + sh.size.1 as f64 / 2.0;
+                    assert!(top >= 1300.0 && bottom <= 1500.0, "shape `{}` outside y=1300..1500: {top}..{bottom}", spec.name);
+                }
+                graphic::LayerContent::Text(tp) => {
+                    let top = spec.transform.position.y - tp.size as f64;
+                    let bottom = spec.transform.position.y + tp.size as f64 * 0.3;
+                    assert!(top >= 1300.0 && bottom <= 1500.0, "text `{}` outside y=1300..1500: {top}..{bottom}", spec.name);
+                }
+            }
+        }
+
+        let intro = load_dcn_template("dcn-guide-intro.fcgt");
+        assert_dcn_common(&intro, [1920, 1080], &["Map", "Nade Type", "Callout", "Badge", "Subtitle", "Player"]);
+        assert_title_safe(&intro, (1920, 1080), 96.0, 54.0);
+
+        let outro = load_dcn_template("dcn-guide-outro.fcgt");
+        assert_dcn_common(&outro, [1920, 1080], &["Badge", "Headline", "Subtitle", "Next Nade Label", "Subscribe Label", "CTA"]);
+        assert_title_safe(&outro, (1920, 1080), 96.0, 54.0);
+        let slots: Vec<(String, [f64; 4])> = outro
+            .layers
+            .iter()
+            .filter_map(|l| {
+                let spec = graphic::eval_layer(l, Tick::ZERO, (1920, 1080))?;
+                match spec.content {
+                    graphic::LayerContent::Shape(sh) if spec.name == "Next Nade Slot" || spec.name == "Subscribe Slot" => {
+                        let hw = sh.size.0 as f64 / 2.0;
+                        let hh = sh.size.1 as f64 / 2.0;
+                        Some((
+                            spec.name,
+                            [spec.transform.position.x - hw, spec.transform.position.y - hh, spec.transform.position.x + hw, spec.transform.position.y + hh],
+                        ))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(slots.len(), 2, "expected Next Nade Slot and Subscribe Slot");
+        for l in &outro.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, (1920, 1080)).unwrap();
+            if let graphic::LayerContent::Text(tp) = spec.content {
+                let est_w = (tp.text.chars().count() as f64 * tp.size as f64 * 0.55).max(tp.size as f64);
+                let (x0, x1) = match tp.align {
+                    1 => (spec.transform.position.x - est_w / 2.0, spec.transform.position.x + est_w / 2.0),
+                    2 => (spec.transform.position.x - est_w, spec.transform.position.x),
+                    _ => (spec.transform.position.x, spec.transform.position.x + est_w),
+                };
+                let y0 = spec.transform.position.y - tp.size as f64;
+                let y1 = spec.transform.position.y + tp.size as f64 * 0.3;
+                for (slot_name, s) in &slots {
+                    let overlaps = x0 < s[2] && x1 > s[0] && y0 < s[3] && y1 > s[1];
+                    assert!(!overlaps, "text `{}` overlaps end-screen slot `{slot_name}`", spec.name);
+                }
+            }
+        }
     }
 }

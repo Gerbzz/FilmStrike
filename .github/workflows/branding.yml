@@ -1,22 +1,21 @@
 name: Approved branding contracts
+
 on:
   pull_request:
-    paths:
-      - 'assets/branding/**'
-      - 'apps/filmcraft/**'
-      - 'crates/ui-egui/**'
-      - 'README.md'
-      - 'docs/FILMSTRIKE_RENAME.md'
-      - 'scripts/*brand*'
-      - '.github/workflows/branding.yml'
+  push:
+    branches:
+      - main
+
 permissions:
   contents: read
+
 jobs:
   branding:
     runs-on: windows-latest
     timeout-minutes: 90
     env:
-      CLIPSTRIKE_REQUIRE_WINRES: '1'
+      FILMCRAFT_REQUIRE_WINRES: '1'
+      RUST_MIN_STACK: '8388608'
       CARGO_BUILD_JOBS: '2'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -34,6 +33,6 @@ jobs:
         run: git diff --exit-code -- assets/branding
       - uses: dtolnay/rust-toolchain@stable
       - name: Native package tests
-        run: cargo test --locked -p filmcraft
-      - name: Build native package
-        run: cargo build --locked -p filmcraft
+        run: cargo test --locked -p filmcraft -p filmcraft-cli
+      - name: Build native packages
+        run: cargo build --locked -p filmcraft -p filmcraft-cli

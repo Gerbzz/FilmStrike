@@ -1,17 +1,18 @@
 //! Conservative importer for the original ClipStrike `.cstrike` JSON project.
-//! Preflight rejects anything whose picture/sound semantics cannot be carried into ClipStrike.
+//! Preflight rejects anything whose picture/sound semantics cannot be carried into FilmStrike.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use filmcraft_engine::Session;
-use filmcraft_project::{ClipId, ItemId};
+use filmcraft_project::{ClipId, ItemId, SequenceView};
 use filmcraft_time::{FrameRate, Tick};
 use serde_json::{Map, Value, json};
 
 const MAX_PROJECT_BYTES: u64 = 1_048_576;
 const MAX_TIME_MS: i64 = 86_400_000;
+const MANGO_RGBA: [u8; 4] = [244, 180, 79, 255];
 
 #[derive(Debug, Clone)]
 pub struct Refusal {
@@ -72,6 +73,13 @@ struct Clip {
 }
 
 #[derive(Debug, Clone)]
+struct LegacyMarker {
+    time_ms: i64,
+    label: String,
+    color: [u8; 4],
+}
+
+#[derive(Debug, Clone)]
 struct Plan {
     name: String,
     width: u32,
@@ -81,8 +89,105 @@ struct Plan {
     tracks: Vec<Track>,
     assets: Vec<Asset>,
     clips: Vec<Clip>,
+    markers: Vec<LegacyMarker>,
     original: Value,
 }
+
+const PROJECT_KEYS: &[&str] = &[
+    "name",
+    "width",
+    "height",
+    "framerate",
+    "master_volume",
+    "tracks",
+    "assets",
+    "capture_sources",
+    "titles",
+    "generators",
+    "transition_masks",
+    "clips",
+    "transitions",
+    "markers",
+    "watermark_asset_id",
+    "watermark_opacity",
+    "watermark_scale",
+    "watermark_pos_x",
+    "watermark_pos_y",
+];
+
+const CLIP_KEYS: &[&str] = &[
+    "id",
+    "asset_id",
+    "track_id",
+    "start",
+    "end",
+    "in_point",
+    "out_point",
+    "blend_mode",
+    "brightness",
+    "contrast",
+    "saturation",
+    "grayscale",
+    "blur_radius",
+    "volume",
+    "pos_x",
+    "pos_y",
+    "scale_x",
+    "scale_y",
+    "rotation",
+    "opacity",
+    "speed",
+    "pixelate_size",
+    "gamma",
+    "hue",
+    "color_tint_r",
+    "color_tint_g",
+    "color_tint_b",
+    "chroma_key_threshold",
+    "chroma_key_fuzziness",
+    "chroma_key_r",
+    "chroma_key_g",
+    "chroma_key_b",
+    "lut_enabled",
+    "lut_path",
+    "lut_size",
+    "reverse",
+    "freeze_frame_ms",
+    "video_enabled",
+    "audio_enabled",
+    "effects",
+    "stabilization_enabled",
+    "motion_tracking_enabled",
+    "stabilization_strength",
+    "object_detection_enabled",
+    "tracking_data",
+    "detections",
+    "group_id",
+    "color_tag",
+];
+
+const UNSUPPORTED_CLIP_PROPS: &[(&str, f64)] = &[
+    ("brightness", 1.0),
+    ("contrast", 1.0),
+    ("saturation", 1.0),
+    ("grayscale", 0.0),
+    ("blur_radius", 0.0),
+    ("rotation", 0.0),
+    ("pixelate_size", 1.0),
+    ("gamma", 1.0),
+    ("hue", 0.0),
+    ("color_tint_r", 1.0),
+    ("color_tint_g", 1.0),
+    ("color_tint_b", 1.0),
+    ("chroma_key_threshold", 0.0),
+    ("chroma_key_fuzziness", 0.1),
+    ("chroma_key_r", 0.0),
+    ("chroma_key_g", 1.0),
+    ("chroma_key_b", 0.0),
+    ("lut_enabled", 0.0),
+    ("stabilization_strength", 0.0),
+    ("speed", 1.0),
+];
 
 fn obj<'a>(value: &'a Value, context: &str) -> Result<&'a Map<String, Value>, Refusal> {
     value.as_object().ok_or_else(|| Refusal::one(format!("{context} must be a JSON object")))
@@ -184,14 +289,7 @@ fn ticks(ms: i64) -> Tick {
     Tick::from_units(ms, 1_000)
 }
 
-fn resolve_path(uri: &str, base: &Path) -> Result<PathBuf, Refusal> {
-    let path = if let Some(rest) = uri.strip_prefix("file:///") {
-        if cfg!(windows) { rest.to_owned() } else { format!("/{rest}") }
-    } else if uri.contains("://") {
-        return Err(Refusal::one(format!("unsupported media URI scheme: {uri}")));
-    } else {
-        uri.to_owned()
-    };
+fn percent_decode_uri(path: &str, uri: &str) -> Result<String, Refusal> {
     let mut bytes = Vec::with_capacity(path.len());
     let raw = path.as_bytes();
     let mut at = 0;
@@ -209,42 +307,273 @@ fn resolve_path(uri: &str, base: &Path) -> Result<PathBuf, Refusal> {
             at += 1;
         }
     }
-    let decoded = String::from_utf8(bytes).map_err(|_| Refusal::one(format!("media URI is not UTF-8: {uri}")))?;
+    String::from_utf8(bytes).map_err(|_| Refusal::one(format!("media URI is not UTF-8: {uri}")))
+}
+
+fn resolve_path(uri: &str, base: &Path) -> Result<PathBuf, Refusal> {
+    let decoded = if let Some(rest) = uri.strip_prefix("file:///") {
+        let stripped = if cfg!(windows) { rest.to_owned() } else { format!("/{rest}") };
+        percent_decode_uri(&stripped, uri)?
+    } else if uri.contains("://") {
+        return Err(Refusal::one(format!("unsupported media URI scheme: {uri}")));
+    } else {
+        // Plain filesystem paths preserve literal `%` characters unchanged.
+        uri.to_owned()
+    };
     let path = PathBuf::from(decoded);
     Ok(if path.is_absolute() { path } else { base.join(path) })
+}
+
+fn parse_tracks(root: &Map<String, Value>, reasons: &mut Vec<String>) -> Result<(Vec<Track>, BTreeSet<u64>), Refusal> {
+    let tracks_json = array(root, "tracks", "project")?;
+    if tracks_json.is_empty() || tracks_json.len() > 256 {
+        reasons.push("project.tracks must contain 1–256 tracks".into());
+    }
+    let mut tracks = Vec::new();
+    let mut track_ids = BTreeSet::new();
+    for (index, value) in tracks_json.iter().enumerate() {
+        let context = format!("track[{index}]");
+        let tr = obj(value, &context)?;
+        check_keys(tr, &["id", "name", "visible", "audio_enabled", "solo", "locked"], &context, reasons);
+        let id = positive_id(tr, "id", &context)?;
+        if !track_ids.insert(id) {
+            reasons.push(format!("{context}.id {id} is duplicated"));
+        }
+        if flag(tr, "solo", &context)? {
+            reasons.push(format!("{context}.solo is enabled; solo/mute interaction is not yet mapped"));
+        }
+        tracks.push(Track {
+            id,
+            name: text(tr, "name", &context)?,
+            visible: flag(tr, "visible", &context)?,
+            audio_enabled: flag(tr, "audio_enabled", &context)?,
+            locked: flag(tr, "locked", &context)?,
+        });
+    }
+    let expected: BTreeSet<u64> = (1..=u64::try_from(tracks.len()).unwrap_or(0)).collect();
+    if track_ids != expected {
+        reasons.push("track IDs must be contiguous from 1 to preserve layer order".into());
+    }
+    Ok((tracks, track_ids))
+}
+
+fn parse_assets(root: &Map<String, Value>, base: &Path, reasons: &mut Vec<String>) -> Result<(Vec<Asset>, BTreeSet<u64>), Refusal> {
+    let mut assets = Vec::new();
+    let mut asset_ids = BTreeSet::new();
+    let mut asset_paths = BTreeSet::new();
+    for (index, value) in array(root, "assets", "project")?.iter().enumerate() {
+        let context = format!("asset[{index}]");
+        let asset = obj(value, &context)?;
+        check_keys(asset, &["id", "name", "uri", "duration_ms", "audio_levels"], &context, reasons);
+        let id = positive_id(asset, "id", &context)?;
+        if !asset_ids.insert(id) {
+            reasons.push(format!("{context}.id {id} is duplicated"));
+        }
+        let uri = text(asset, "uri", &context)?;
+        let path = resolve_path(&uri, base)?;
+        if !asset_paths.insert(path.clone()) {
+            reasons.push(format!("{context}.uri duplicates another asset path; distinct source-item metadata could be lost"));
+        }
+        let duration_ms = integer(asset, "duration_ms", &context)?;
+        if !(1..=MAX_TIME_MS).contains(&duration_ms) {
+            reasons.push(format!("{context}.duration_ms must be between 1 ms and 24 hours"));
+        }
+        if !asset.get("audio_levels").is_some_and(Value::is_array) {
+            reasons.push(format!("{context}.audio_levels must be an array"));
+        }
+        assets.push(Asset { id, name: text(asset, "name", &context)?, path, duration_ms, source: value.clone() });
+    }
+    Ok((assets, asset_ids))
+}
+
+fn validate_capture_sources(root: &Map<String, Value>, asset_ids: &BTreeSet<u64>, reasons: &mut Vec<String>) -> Result<(), Refusal> {
+    let Some(raw) = root.get("capture_sources") else { return Ok(()) };
+    let Some(captures) = raw.as_array() else {
+        reasons.push("project.capture_sources must be an array".into());
+        return Ok(());
+    };
+    for (index, capture) in captures.iter().enumerate() {
+        let context = format!("capture_sources[{index}]");
+        let capture = obj(capture, &context)?;
+        let id = positive_id(capture, "asset_id", &context)?;
+        if !asset_ids.contains(&id) {
+            reasons.push(format!("{context}.asset_id {id} has no matching asset"));
+        }
+    }
+    Ok(())
+}
+
+fn parse_marker_color(value: &Value, context: &str, reasons: &mut Vec<String>) -> [u8; 4] {
+    let Some(arr) = value.as_array() else {
+        reasons.push(format!("{context}.color must be a 4-byte RGBA array"));
+        return MANGO_RGBA;
+    };
+    if arr.len() != 4 {
+        reasons.push(format!("{context}.color must be a 4-byte RGBA array"));
+        return MANGO_RGBA;
+    }
+    let mut rgba = [0u8; 4];
+    for (slot, entry) in rgba.iter_mut().zip(arr) {
+        match entry.as_u64().and_then(|v| u8::try_from(v).ok()) {
+            Some(byte) => *slot = byte,
+            None => {
+                reasons.push(format!("{context}.color entries must be 0–255"));
+                return MANGO_RGBA;
+            }
+        }
+    }
+    rgba
+}
+
+fn parse_markers(root: &Map<String, Value>, reasons: &mut Vec<String>) -> Result<Vec<LegacyMarker>, Refusal> {
+    let Some(raw) = root.get("markers") else { return Ok(Vec::new()) };
+    let Some(entries) = raw.as_array() else {
+        reasons.push("project.markers must be an array".into());
+        return Ok(Vec::new());
+    };
+    let mut markers = Vec::with_capacity(entries.len());
+    let mut marker_ids = BTreeSet::new();
+    for (index, value) in entries.iter().enumerate() {
+        let context = format!("marker[{index}]");
+        let m = obj(value, &context)?;
+        check_keys(m, &["id", "time_ms", "label", "color"], &context, reasons);
+        let id = positive_id(m, "id", &context)?;
+        if !marker_ids.insert(id) {
+            reasons.push(format!("{context}.id {id} is duplicated"));
+        }
+        let time_ms = integer(m, "time_ms", &context)?;
+        if !(0..=MAX_TIME_MS).contains(&time_ms) {
+            reasons.push(format!("{context}.time_ms must be between 0 ms and 24 hours"));
+        }
+        let label = text(m, "label", &context)?;
+        let color = match m.get("color") {
+            Some(c) => parse_marker_color(c, &context, reasons),
+            None => MANGO_RGBA,
+        };
+        markers.push(LegacyMarker { time_ms, label, color });
+    }
+    Ok(markers)
+}
+
+struct ClipContext<'a> {
+    rate: FrameRate,
+    fps: f64,
+    assets: &'a [Asset],
+    asset_ids: &'a BTreeSet<u64>,
+    track_ids: &'a BTreeSet<u64>,
+}
+
+fn check_clip_bounds(clip: &Map<String, Value>, ctx: &ClipContext<'_>, asset_id: u64, context: &str, reasons: &mut Vec<String>) -> Result<[i64; 4], Refusal> {
+    let start_ms = integer(clip, "start", context)?;
+    let end_ms = integer(clip, "end", context)?;
+    let in_ms = integer(clip, "in_point", context)?;
+    let out_ms = integer(clip, "out_point", context)?;
+    let timeline_len = end_ms.checked_sub(start_ms);
+    let source_len = out_ms.checked_sub(in_ms);
+    if ![start_ms, end_ms, in_ms, out_ms].iter().all(|ms| (0..=MAX_TIME_MS).contains(ms)) || timeline_len.is_none_or(|n| n <= 0) || timeline_len != source_len {
+        reasons.push(format!("{context} has invalid, overlong or speed-adjusted trim bounds"));
+    }
+    for (field, ms) in [("start", start_ms), ("end", end_ms), ("in_point", in_ms), ("out_point", out_ms)] {
+        if ctx.rate.snap_nearest(ticks(ms)) != ticks(ms) {
+            reasons.push(format!("{context}.{field} at {ms} ms is off the {} fps frame grid", ctx.fps));
+        }
+    }
+    if let Some(asset) = ctx.assets.iter().find(|a| a.id == asset_id)
+        && out_ms > asset.duration_ms
+    {
+        reasons.push(format!("{context}.out_point exceeds asset {asset_id} duration"));
+    }
+    Ok([start_ms, end_ms, in_ms, out_ms])
+}
+
+fn check_clip_unsupported_features(clip: &Map<String, Value>, context: &str, reasons: &mut Vec<String>) {
+    if clip.get("blend_mode").and_then(Value::as_str) != Some("Normal") {
+        reasons.push(format!("{context}.blend_mode is unsupported"));
+    }
+    for field in ["effects", "tracking_data", "detections"] {
+        reject_nonempty(clip, field, context, reasons);
+    }
+    for field in ["reverse", "stabilization_enabled", "motion_tracking_enabled", "object_detection_enabled"] {
+        reject_true(clip, field, context, reasons);
+    }
+    for field in ["freeze_frame_ms", "lut_path", "group_id"] {
+        if clip.get(field).is_some_and(|v| !v.is_null()) {
+            reasons.push(format!("{context}.{field} is set; conversion is unsupported"));
+        }
+    }
+    if clip.get("lut_size").is_some_and(|v| v.as_u64() != Some(0)) {
+        reasons.push(format!("{context}.lut_size is nonzero"));
+    }
+    for &(field, default) in UNSUPPORTED_CLIP_PROPS {
+        unsupported_property(clip, field, default, context, reasons);
+    }
+}
+
+fn parse_clip_entry(value: &Value, index: usize, ctx: &ClipContext<'_>, clip_ids: &mut BTreeSet<u64>, reasons: &mut Vec<String>) -> Result<Clip, Refusal> {
+    let context = format!("clip[{index}]");
+    let clip = obj(value, &context)?;
+    check_keys(clip, CLIP_KEYS, &context, reasons);
+    let id = positive_id(clip, "id", &context)?;
+    if !clip_ids.insert(id) {
+        reasons.push(format!("{context}.id {id} is duplicated"));
+    }
+    let asset_id = positive_id(clip, "asset_id", &context)?;
+    let track_id = positive_id(clip, "track_id", &context)?;
+    if !ctx.asset_ids.contains(&asset_id) {
+        reasons.push(format!("{context}.asset_id {asset_id} has no matching asset"));
+    }
+    if !ctx.track_ids.contains(&track_id) {
+        reasons.push(format!("{context}.track_id {track_id} has no matching track"));
+    }
+    let [start_ms, end_ms, in_ms, out_ms] = check_clip_bounds(clip, ctx, asset_id, &context, reasons)?;
+    check_clip_unsupported_features(clip, &context, reasons);
+    let volume = static_property(clip, "volume", 1.0, &context, reasons);
+    let pos_x = static_property(clip, "pos_x", 0.0, &context, reasons);
+    let pos_y = static_property(clip, "pos_y", 0.0, &context, reasons);
+    let scale_x = static_property(clip, "scale_x", 1.0, &context, reasons);
+    let scale_y = static_property(clip, "scale_y", 1.0, &context, reasons);
+    let opacity = static_property(clip, "opacity", 1.0, &context, reasons);
+    if !(0.000_015_848_931_924_611_14..=63_095.734_448_019_33).contains(&volume) {
+        reasons.push(format!("{context}.volume is outside ClipStrike's exact ±96 dB range"));
+    }
+    if scale_x <= 0.0 || scale_y <= 0.0 || scale_x > 100.0 || scale_y > 100.0 {
+        reasons.push(format!("{context}.scale_x/scale_y is outside ClipStrike's supported scale range"));
+    }
+    if !(0.0..=1.0).contains(&opacity) {
+        reasons.push(format!("{context}.opacity must be 0–1"));
+    }
+    if pos_x.abs() > 100_000.0 || pos_y.abs() > 100_000.0 {
+        reasons.push(format!("{context}.pos_x/pos_y exceeds the safe pixel translation range"));
+    }
+    let video = flag(clip, "video_enabled", &context)?;
+    let audio = flag(clip, "audio_enabled", &context)?;
+    if !video && !audio {
+        reasons.push(format!("{context} disables both video and audio"));
+    }
+    Ok(Clip { id, asset_id, track_id, start_ms, end_ms, in_ms, out_ms, video, audio, volume, pos_x, pos_y, scale_x, scale_y, opacity })
+}
+
+fn parse_clips(root: &Map<String, Value>, ctx: &ClipContext<'_>, reasons: &mut Vec<String>) -> Result<Vec<Clip>, Refusal> {
+    let mut clips = Vec::new();
+    let mut clip_ids = BTreeSet::new();
+    for (index, value) in array(root, "clips", "project")?.iter().enumerate() {
+        clips.push(parse_clip_entry(value, index, ctx, &mut clip_ids, reasons)?);
+    }
+    clips.sort_by_key(|c| (c.track_id, c.start_ms, c.id));
+    for pair in clips.windows(2) {
+        if pair[0].track_id == pair[1].track_id && pair[0].end_ms > pair[1].start_ms {
+            reasons.push(format!("clips {} and {} overlap on track {}; ClipStrike placement would overwrite one", pair[0].id, pair[1].id, pair[0].track_id));
+        }
+    }
+    Ok(clips)
 }
 
 fn plan_str(source: &str, base: &Path) -> Result<Plan, Refusal> {
     let original: Value = serde_json::from_str(source).map_err(|e| Refusal::one(format!("invalid .cstrike JSON: {e}")))?;
     let root = obj(&original, "project")?;
     let mut reasons = Vec::new();
-    check_keys(
-        root,
-        &[
-            "name",
-            "width",
-            "height",
-            "framerate",
-            "master_volume",
-            "tracks",
-            "assets",
-            "capture_sources",
-            "titles",
-            "generators",
-            "transition_masks",
-            "clips",
-            "transitions",
-            "markers",
-            "watermark_asset_id",
-            "watermark_opacity",
-            "watermark_scale",
-            "watermark_pos_x",
-            "watermark_pos_y",
-        ],
-        "project",
-        &mut reasons,
-    );
-    for field in ["titles", "generators", "transition_masks", "transitions", "markers"] {
+    check_keys(root, PROJECT_KEYS, "project", &mut reasons);
+    for field in ["titles", "generators", "transition_masks", "transitions"] {
         reject_nonempty(root, field, "project", &mut reasons);
     }
     if root.get("watermark_asset_id").is_some_and(|v| !v.is_null()) {
@@ -265,244 +594,16 @@ fn plan_str(source: &str, base: &Path) -> Result<Plan, Refusal> {
     if !(0.000_015_848_931_924_611_14..=251.188_643_150_958).contains(&master) {
         reasons.push("project.master_volume is outside ClipStrike's exact +48 to -96 dB range".into());
     }
-    let tracks_json = array(root, "tracks", "project")?;
-    if tracks_json.is_empty() || tracks_json.len() > 256 {
-        reasons.push("project.tracks must contain 1–256 tracks".into());
-    }
-    let mut tracks = Vec::new();
-    let mut track_ids = BTreeSet::new();
-    for (index, value) in tracks_json.iter().enumerate() {
-        let context = format!("track[{index}]");
-        let tr = obj(value, &context)?;
-        check_keys(tr, &["id", "name", "visible", "audio_enabled", "solo", "locked"], &context, &mut reasons);
-        let id = positive_id(tr, "id", &context)?;
-        if !track_ids.insert(id) {
-            reasons.push(format!("{context}.id {id} is duplicated"));
-        }
-        if flag(tr, "solo", &context)? {
-            reasons.push(format!("{context}.solo is enabled; solo/mute interaction is not yet mapped"));
-        }
-        tracks.push(Track {
-            id,
-            name: text(tr, "name", &context)?,
-            visible: flag(tr, "visible", &context)?,
-            audio_enabled: flag(tr, "audio_enabled", &context)?,
-            locked: flag(tr, "locked", &context)?,
-        });
-    }
-    let expected: BTreeSet<u64> = (1..=u64::try_from(tracks.len()).unwrap_or(0)).collect();
-    if track_ids != expected {
-        reasons.push("track IDs must be contiguous from 1 to preserve layer order".into());
-    }
-    let captures = root.get("capture_sources").and_then(Value::as_array);
-    if root.get("capture_sources").is_some() && captures.is_none() {
-        reasons.push("project.capture_sources must be an array".into());
-    }
-    let mut assets = Vec::new();
-    let mut asset_ids = BTreeSet::new();
-    let mut asset_paths = BTreeSet::new();
-    for (index, value) in array(root, "assets", "project")?.iter().enumerate() {
-        let context = format!("asset[{index}]");
-        let asset = obj(value, &context)?;
-        check_keys(asset, &["id", "name", "uri", "duration_ms", "audio_levels"], &context, &mut reasons);
-        let id = positive_id(asset, "id", &context)?;
-        if !asset_ids.insert(id) {
-            reasons.push(format!("{context}.id {id} is duplicated"));
-        }
-        let uri = text(asset, "uri", &context)?;
-        let path = resolve_path(&uri, base)?;
-        if !asset_paths.insert(path.clone()) {
-            reasons.push(format!("{context}.uri duplicates another asset path; distinct source-item metadata could be lost"));
-        }
-        let duration_ms = integer(asset, "duration_ms", &context)?;
-        if !(1..=MAX_TIME_MS).contains(&duration_ms) {
-            reasons.push(format!("{context}.duration_ms must be between 1 ms and 24 hours"));
-        }
-        if !asset.get("audio_levels").is_some_and(Value::is_array) {
-            reasons.push(format!("{context}.audio_levels must be an array"));
-        }
-        assets.push(Asset { id, name: text(asset, "name", &context)?, path, duration_ms, source: value.clone() });
-    }
-    if let Some(captures) = captures {
-        for (index, capture) in captures.iter().enumerate() {
-            let context = format!("capture_sources[{index}]");
-            let capture = obj(capture, &context)?;
-            let id = positive_id(capture, "asset_id", &context)?;
-            if !asset_ids.contains(&id) {
-                reasons.push(format!("{context}.asset_id {id} has no matching asset"));
-            }
-        }
-    }
-    let mut clips = Vec::new();
-    let mut clip_ids = BTreeSet::new();
-    for (index, value) in array(root, "clips", "project")?.iter().enumerate() {
-        let context = format!("clip[{index}]");
-        let clip = obj(value, &context)?;
-        check_keys(
-            clip,
-            &[
-                "id",
-                "asset_id",
-                "track_id",
-                "start",
-                "end",
-                "in_point",
-                "out_point",
-                "blend_mode",
-                "brightness",
-                "contrast",
-                "saturation",
-                "grayscale",
-                "blur_radius",
-                "volume",
-                "pos_x",
-                "pos_y",
-                "scale_x",
-                "scale_y",
-                "rotation",
-                "opacity",
-                "speed",
-                "pixelate_size",
-                "gamma",
-                "hue",
-                "color_tint_r",
-                "color_tint_g",
-                "color_tint_b",
-                "chroma_key_threshold",
-                "chroma_key_fuzziness",
-                "chroma_key_r",
-                "chroma_key_g",
-                "chroma_key_b",
-                "lut_enabled",
-                "lut_path",
-                "lut_size",
-                "reverse",
-                "freeze_frame_ms",
-                "video_enabled",
-                "audio_enabled",
-                "effects",
-                "stabilization_enabled",
-                "motion_tracking_enabled",
-                "stabilization_strength",
-                "object_detection_enabled",
-                "tracking_data",
-                "detections",
-                "group_id",
-                "color_tag",
-            ],
-            &context,
-            &mut reasons,
-        );
-        let id = positive_id(clip, "id", &context)?;
-        if !clip_ids.insert(id) {
-            reasons.push(format!("{context}.id {id} is duplicated"));
-        }
-        let asset_id = positive_id(clip, "asset_id", &context)?;
-        let track_id = positive_id(clip, "track_id", &context)?;
-        if !asset_ids.contains(&asset_id) {
-            reasons.push(format!("{context}.asset_id {asset_id} has no matching asset"));
-        }
-        if !track_ids.contains(&track_id) {
-            reasons.push(format!("{context}.track_id {track_id} has no matching track"));
-        }
-        let start_ms = integer(clip, "start", &context)?;
-        let end_ms = integer(clip, "end", &context)?;
-        let in_ms = integer(clip, "in_point", &context)?;
-        let out_ms = integer(clip, "out_point", &context)?;
-        let timeline_len = end_ms.checked_sub(start_ms);
-        let source_len = out_ms.checked_sub(in_ms);
-        if ![start_ms, end_ms, in_ms, out_ms].iter().all(|ms| (0..=MAX_TIME_MS).contains(ms))
-            || timeline_len.is_none_or(|n| n <= 0)
-            || timeline_len != source_len
-        {
-            reasons.push(format!("{context} has invalid, overlong or speed-adjusted trim bounds"));
-        }
-        for (field, ms) in [("start", start_ms), ("end", end_ms), ("in_point", in_ms), ("out_point", out_ms)] {
-            if rate.snap_nearest(ticks(ms)) != ticks(ms) {
-                reasons.push(format!("{context}.{field} at {ms} ms is off the {fps} fps frame grid"));
-            }
-        }
-        if let Some(asset) = assets.iter().find(|a| a.id == asset_id) {
-            if out_ms > asset.duration_ms {
-                reasons.push(format!("{context}.out_point exceeds asset {asset_id} duration"));
-            }
-        }
-        if clip.get("blend_mode").and_then(Value::as_str) != Some("Normal") {
-            reasons.push(format!("{context}.blend_mode is unsupported"));
-        }
-        for field in ["effects", "tracking_data", "detections"] {
-            reject_nonempty(clip, field, &context, &mut reasons);
-        }
-        for field in ["reverse", "stabilization_enabled", "motion_tracking_enabled", "object_detection_enabled"] {
-            reject_true(clip, field, &context, &mut reasons);
-        }
-        for field in ["freeze_frame_ms", "lut_path", "group_id"] {
-            if clip.get(field).is_some_and(|v| !v.is_null()) {
-                reasons.push(format!("{context}.{field} is set; conversion is unsupported"));
-            }
-        }
-        if clip.get("lut_size").is_some_and(|v| v.as_u64() != Some(0)) {
-            reasons.push(format!("{context}.lut_size is nonzero"));
-        }
-        for (field, default) in [
-            ("brightness", 1.0),
-            ("contrast", 1.0),
-            ("saturation", 1.0),
-            ("grayscale", 0.0),
-            ("blur_radius", 0.0),
-            ("rotation", 0.0),
-            ("pixelate_size", 1.0),
-            ("gamma", 1.0),
-            ("hue", 0.0),
-            ("color_tint_r", 1.0),
-            ("color_tint_g", 1.0),
-            ("color_tint_b", 1.0),
-            ("chroma_key_threshold", 0.0),
-            ("chroma_key_fuzziness", 0.1),
-            ("chroma_key_r", 0.0),
-            ("chroma_key_g", 1.0),
-            ("chroma_key_b", 0.0),
-            ("lut_enabled", 0.0),
-            ("stabilization_strength", 0.0),
-            ("speed", 1.0),
-        ] {
-            unsupported_property(clip, field, default, &context, &mut reasons);
-        }
-        let volume = static_property(clip, "volume", 1.0, &context, &mut reasons);
-        let pos_x = static_property(clip, "pos_x", 0.0, &context, &mut reasons);
-        let pos_y = static_property(clip, "pos_y", 0.0, &context, &mut reasons);
-        let scale_x = static_property(clip, "scale_x", 1.0, &context, &mut reasons);
-        let scale_y = static_property(clip, "scale_y", 1.0, &context, &mut reasons);
-        let opacity = static_property(clip, "opacity", 1.0, &context, &mut reasons);
-        if !(0.000_015_848_931_924_611_14..=63_095.734_448_019_33).contains(&volume) {
-            reasons.push(format!("{context}.volume is outside ClipStrike's exact ±96 dB range"));
-        }
-        if scale_x <= 0.0 || scale_y <= 0.0 || scale_x > 100.0 || scale_y > 100.0 {
-            reasons.push(format!("{context}.scale_x/scale_y is outside ClipStrike's supported scale range"));
-        }
-        if !(0.0..=1.0).contains(&opacity) {
-            reasons.push(format!("{context}.opacity must be 0–1"));
-        }
-        if pos_x.abs() > 100_000.0 || pos_y.abs() > 100_000.0 {
-            reasons.push(format!("{context}.pos_x/pos_y exceeds the safe pixel translation range"));
-        }
-        let video = flag(clip, "video_enabled", &context)?;
-        let audio = flag(clip, "audio_enabled", &context)?;
-        if !video && !audio {
-            reasons.push(format!("{context} disables both video and audio"));
-        }
-        clips.push(Clip { id, asset_id, track_id, start_ms, end_ms, in_ms, out_ms, video, audio, volume, pos_x, pos_y, scale_x, scale_y, opacity });
-    }
-    clips.sort_by_key(|c| (c.track_id, c.start_ms, c.id));
-    for pair in clips.windows(2) {
-        if pair[0].track_id == pair[1].track_id && pair[0].end_ms > pair[1].start_ms {
-            reasons.push(format!("clips {} and {} overlap on track {}; ClipStrike placement would overwrite one", pair[0].id, pair[1].id, pair[0].track_id));
-        }
-    }
+    let (tracks, track_ids) = parse_tracks(root, &mut reasons)?;
+    let (assets, asset_ids) = parse_assets(root, base, &mut reasons)?;
+    validate_capture_sources(root, &asset_ids, &mut reasons)?;
+    let markers = parse_markers(root, &mut reasons)?;
+    let ctx = ClipContext { rate, fps, assets: &assets, asset_ids: &asset_ids, track_ids: &track_ids };
+    let clips = parse_clips(root, &ctx, &mut reasons)?;
     if !reasons.is_empty() {
         return Err(Refusal { reasons });
     }
-    Ok(Plan { name, width, height, fps, master_gain_db: 20.0 * master.log10(), tracks, assets, clips, original })
+    Ok(Plan { name, width, height, fps, master_gain_db: 20.0 * master.log10(), tracks, assets, clips, markers, original })
 }
 
 fn step_error(step: &str, error: impl fmt::Display) -> Refusal {
@@ -551,18 +652,12 @@ fn require_requested_streams(clip: &Clip, has_video: bool, has_audio: bool) -> R
     Ok(())
 }
 
-fn convert(plan: Plan) -> Result<Session, Refusal> {
-    // Work in a new, unsaved session. Any failed import/edit discards it; neither the
-    // current editor session nor the original .cstrike file can be changed here.
+fn probe_assets(session: &Session, plan: &Plan) -> Result<(), Refusal> {
     for asset in &plan.assets {
         if !asset.path.is_file() {
             return Err(Refusal::one(format!("asset {} media is missing: {}", asset.id, asset.path.display())));
         }
     }
-    let mut session = Session::default();
-    // Probe every requested stream before constructing the converted project. `probe_file`
-    // reads a container index through the bounded random-access reader. If the file changes
-    // between this preflight and import, the same check runs again before timeline placement.
     for asset in &plan.assets {
         let source = session
             .media
@@ -573,22 +668,10 @@ fn convert(plan: Plan) -> Result<Session, Refusal> {
             require_requested_streams(clip, info.has_video(), info.has_audio())?;
         }
     }
-    session.prefs.media.default_media_scaling = "none".into();
-    session.prefs.media_analysis.auto_transcribe = false;
-    session.execute("file.newProject", json!({"name": plan.name.clone()})).map_err(|e| step_error("new project", e))?;
-    session
-        .execute(
-            "file.newSequence",
-            json!({
-                "name": plan.name.clone(),
-                "width": plan.width,
-                "height": plan.height,
-                "fps": plan.fps,
-                "video": plan.tracks.len(),
-                "audio": plan.tracks.len(),
-            }),
-        )
-        .map_err(|e| step_error("new sequence", e))?;
+    Ok(())
+}
+
+fn import_assets(session: &mut Session, plan: &Plan) -> Result<BTreeMap<u64, u64>, Refusal> {
     let mut imported = BTreeMap::new();
     for asset in &plan.assets {
         let result = session
@@ -601,17 +684,14 @@ fn convert(plan: Plan) -> Result<Session, Refusal> {
         let id = ids.first().and_then(Value::as_u64).ok_or_else(|| Refusal::one(format!("asset {} import returned an invalid ID", asset.id)))?;
         let item = session.project.item(ItemId(id)).ok_or_else(|| Refusal::one(format!("asset {} import item disappeared", asset.id)))?;
         let media = item.as_media().ok_or_else(|| Refusal::one(format!("asset {} did not import as media", asset.id)))?;
-        if let Some(video) = &media.info.video {
-            if video.width != plan.width || video.height != plan.height {
-                return Err(Refusal::one(format!(
-                    "asset {} is {}x{} but the legacy sequence is {}x{}; source scaling needs a verified mapping",
-                    asset.id, video.width, video.height, plan.width, plan.height
-                )));
-            }
+        if let Some(video) = &media.info.video
+            && (video.width != plan.width || video.height != plan.height)
+        {
+            return Err(Refusal::one(format!(
+                "asset {} is {}x{} but the legacy sequence is {}x{}; source scaling needs a verified mapping",
+                asset.id, video.width, video.height, plan.width, plan.height
+            )));
         }
-        // The legacy asset duration may include container/audio padding beyond the
-        // last usable video frame. Verify every clip's actual out point below;
-        // requiring this metadata duration would refuse valid trimmed media.
         let captures: Vec<Value> = plan
             .original
             .get("capture_sources")
@@ -634,55 +714,93 @@ fn convert(plan: Plan) -> Result<Session, Refusal> {
             .map_err(|e| step_error(&format!("asset {} metadata", asset.id), e))?;
         imported.insert(asset.id, id);
     }
-    for clip in &plan.clips {
-        let item = *imported.get(&clip.asset_id).ok_or_else(|| Refusal::one(format!("clip {} asset {} was not imported", clip.id, clip.asset_id)))?;
-        let media =
-            session.project.item(ItemId(item)).and_then(|i| i.as_media()).ok_or_else(|| Refusal::one(format!("clip {} media item disappeared", clip.id)))?;
-        if ticks(clip.out_ms) > media.duration() {
-            return Err(Refusal::one(format!("clip {} out point exceeds the probed media duration", clip.id)));
-        }
-        require_requested_streams(clip, media.info.video.is_some(), media.info.has_audio())?;
-        let (video, audio) = (clip.video, clip.audio);
-        let result =
-            session.execute("timeline.place", place_params(clip, video, audio, item)).map_err(|e| step_error(&format!("clip {} placement", clip.id), e))?;
-        let ids = result.get("clips").and_then(Value::as_array).ok_or_else(|| Refusal::one(format!("clip {} placement returned no clips", clip.id)))?;
-        if ids.len() != usize::from(video) + usize::from(audio) {
-            return Err(Refusal::one(format!("clip {} placement changed the number of streams; channel mapping needs review", clip.id)));
-        }
-        let seq = session.active_sequence().ok_or_else(|| Refusal::one("the converted sequence disappeared"))?;
-        let video_id = seq.video_tracks.iter().flat_map(|t| &t.items).find(|i| ids.iter().any(|v| v.as_u64() == Some(i.id.0))).map(|i| i.id);
-        let audio_id = seq.audio_tracks.iter().flat_map(|t| &t.items).find(|i| ids.iter().any(|v| v.as_u64() == Some(i.id.0))).map(|i| i.id);
-        if video != video_id.is_some() || audio != audio_id.is_some() {
-            return Err(Refusal::one(format!("clip {} streams landed on unexpected tracks", clip.id)));
-        }
-        for id in [video_id, audio_id].into_iter().flatten() {
-            let item = session
-                .active_sequence()
-                .and_then(|q| q.find_item(id))
-                .map(|(_, item)| item)
-                .ok_or_else(|| Refusal::one(format!("clip {} vanished after placement", clip.id)))?;
-            if item.start != ticks(clip.start_ms) || item.duration != ticks(clip.end_ms - clip.start_ms) || item.source_in != ticks(clip.in_ms) {
-                return Err(Refusal::one(format!("clip {} was rounded or moved by timeline placement", clip.id)));
-            }
-        }
-        if let Some(id) = video_id {
-            // Legacy shader: output pixel = scale * source pixel + translation.
-            // ClipStrike's Motion uses position + scale * (source pixel - anchor).
-            // Anchor at (0,0) makes the two static transforms identical.
-            set_effect(&mut session, id, "motion", "anchor", json!([0.0, 0.0]))?;
-            set_effect(&mut session, id, "motion", "position", json!([clip.pos_x, clip.pos_y]))?;
-            set_effect(&mut session, id, "motion", "uniform_scale", json!(false))?;
-            set_effect(&mut session, id, "motion", "scale", json!(clip.scale_y * 100.0))?;
-            set_effect(&mut session, id, "motion", "scale_width", json!(clip.scale_x * 100.0))?;
-            set_effect(&mut session, id, "opacity", "opacity", json!(clip.opacity * 100.0))?;
-        }
-        if let Some(id) = audio_id {
-            let db = 20.0 * clip.volume.log10();
-            session
-                .execute("clip.audioGain", json!({"clips": [id.0], "mode": "set", "db": db}))
-                .map_err(|e| step_error(&format!("clip {} audio gain", clip.id), e))?;
+    Ok(imported)
+}
+
+fn place_single_clip(session: &mut Session, clip: &Clip, item: u64) -> Result<(), Refusal> {
+    let media =
+        session.project.item(ItemId(item)).and_then(|i| i.as_media()).ok_or_else(|| Refusal::one(format!("clip {} media item disappeared", clip.id)))?;
+    if ticks(clip.out_ms) > media.duration() {
+        return Err(Refusal::one(format!("clip {} out point exceeds the probed media duration", clip.id)));
+    }
+    require_requested_streams(clip, media.info.video.is_some(), media.info.has_audio())?;
+    let (video, audio) = (clip.video, clip.audio);
+    let result =
+        session.execute("timeline.place", place_params(clip, video, audio, item)).map_err(|e| step_error(&format!("clip {} placement", clip.id), e))?;
+    let ids = result.get("clips").and_then(Value::as_array).ok_or_else(|| Refusal::one(format!("clip {} placement returned no clips", clip.id)))?;
+    if ids.len() != usize::from(video) + usize::from(audio) {
+        return Err(Refusal::one(format!("clip {} placement changed the number of streams; channel mapping needs review", clip.id)));
+    }
+    let seq = session.active_sequence().ok_or_else(|| Refusal::one("the converted sequence disappeared"))?;
+    let video_id = seq.video_tracks.iter().flat_map(|t| &t.items).find(|i| ids.iter().any(|v| v.as_u64() == Some(i.id.0))).map(|i| i.id);
+    let audio_id = seq.audio_tracks.iter().flat_map(|t| &t.items).find(|i| ids.iter().any(|v| v.as_u64() == Some(i.id.0))).map(|i| i.id);
+    if video != video_id.is_some() || audio != audio_id.is_some() {
+        return Err(Refusal::one(format!("clip {} streams landed on unexpected tracks", clip.id)));
+    }
+    for id in [video_id, audio_id].into_iter().flatten() {
+        let placed = session
+            .active_sequence()
+            .and_then(|q| q.find_item(id))
+            .map(|(_, item)| item)
+            .ok_or_else(|| Refusal::one(format!("clip {} vanished after placement", clip.id)))?;
+        if placed.start != ticks(clip.start_ms) || placed.duration != ticks(clip.end_ms - clip.start_ms) || placed.source_in != ticks(clip.in_ms) {
+            return Err(Refusal::one(format!("clip {} was rounded or moved by timeline placement", clip.id)));
         }
     }
+    if let Some(id) = video_id {
+        // Legacy shader: output pixel = scale * source pixel + translation.
+        // Motion uses position + scale * (source pixel - anchor); anchor (0,0) makes them identical.
+        set_effect(session, id, "motion", "anchor", json!([0.0, 0.0]))?;
+        set_effect(session, id, "motion", "position", json!([clip.pos_x, clip.pos_y]))?;
+        set_effect(session, id, "motion", "uniform_scale", json!(false))?;
+        set_effect(session, id, "motion", "scale", json!(clip.scale_y * 100.0))?;
+        set_effect(session, id, "motion", "scale_width", json!(clip.scale_x * 100.0))?;
+        set_effect(session, id, "opacity", "opacity", json!(clip.opacity * 100.0))?;
+    }
+    if let Some(id) = audio_id {
+        let db = 20.0 * clip.volume.log10();
+        session
+            .execute("clip.audioGain", json!({"clips": [id.0], "mode": "set", "db": db}))
+            .map_err(|e| step_error(&format!("clip {} audio gain", clip.id), e))?;
+    }
+    Ok(())
+}
+
+fn marker_color_value(rgba: [u8; 4]) -> String {
+    if rgba == MANGO_RGBA { "mango".into() } else { format!("#{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2]) }
+}
+
+fn apply_markers(session: &mut Session, markers: &[LegacyMarker]) -> Result<(), Refusal> {
+    if markers.is_empty() {
+        return Ok(());
+    }
+    let mut latest_ms: i64 = 0;
+    for (index, marker) in markers.iter().enumerate() {
+        latest_ms = latest_ms.max(marker.time_ms);
+        let color = marker_color_value(marker.color);
+        session
+            .execute(
+                "markers.add",
+                json!({
+                    "time": ticks(marker.time_ms).0,
+                    "name": marker.label,
+                    "color": color,
+                }),
+            )
+            .map_err(|e| step_error(&format!("marker[{index}]"), e))?;
+    }
+    if let Some(seq_id) = session.state.active_sequence {
+        // Persist a usable initial zoom so planning cues several seconds out stay visible on open.
+        let cue_pps = (560.0 / (latest_ms as f64 / 1_000.0 + 0.75)).clamp(28.0, 100.0);
+        session
+            .state
+            .timeline_views
+            .insert(seq_id, SequenceView { pps: cue_pps, scroll: 0.0, v_scroll: 0.0, a_scroll: 0.0, video_track_h: 52.0, audio_track_h: 36.0 });
+    }
+    Ok(())
+}
+
+fn apply_tracks_and_notes(session: &mut Session, plan: &Plan) -> Result<(), Refusal> {
     let master_gain_db = plan.master_gain_db;
     session
         .edit_sequence("Legacy Mix Level", move |seq, _, _| {
@@ -704,13 +822,44 @@ fn convert(plan: Plan) -> Result<Session, Refusal> {
             )
             .map_err(|e| step_error(&format!("audio track {}", track.id), e))?;
     }
-    let notes = format!("ClipStrike legacy source JSON retained for provenance. Original .cstrike is unchanged.\\n{}", plan.original);
+    let notes = format!("ClipStrike legacy source JSON retained for provenance. Original .cstrike is unchanged.\n{}", plan.original);
     session
         .edit("Legacy Source Provenance", move |project, _| {
             project.notes = notes;
             Ok(())
         })
         .map_err(|e| step_error("source provenance", e))?;
+    Ok(())
+}
+
+fn convert(plan: Plan) -> Result<Session, Refusal> {
+    // Work in a new, unsaved session. Any failed import/edit discards it; neither the
+    // current editor session nor the original .cstrike file can be changed here.
+    let mut session = Session::default();
+    probe_assets(&session, &plan)?;
+    session.prefs.media.default_media_scaling = "none".into();
+    session.prefs.media_analysis.auto_transcribe = false;
+    session.execute("file.newProject", json!({"name": plan.name.clone()})).map_err(|e| step_error("new project", e))?;
+    session
+        .execute(
+            "file.newSequence",
+            json!({
+                "name": plan.name.clone(),
+                "width": plan.width,
+                "height": plan.height,
+                "fps": plan.fps,
+                "video": plan.tracks.len(),
+                "audio": plan.tracks.len(),
+            }),
+        )
+        .map_err(|e| step_error("new sequence", e))?;
+    let imported = import_assets(&mut session, &plan)?;
+    for clip in &plan.clips {
+        let item = *imported.get(&clip.asset_id).ok_or_else(|| Refusal::one(format!("clip {} asset {} was not imported", clip.id, clip.asset_id)))?;
+        place_single_clip(&mut session, clip, item)?;
+    }
+    apply_markers(&mut session, &plan.markers)?;
+    apply_tracks_and_notes(&mut session, &plan)?;
     Ok(session)
 }
 
@@ -730,7 +879,13 @@ pub fn load_and_convert(path: &Path) -> Result<Session, Refusal> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::path::{Path, PathBuf};
+
+    use filmcraft_engine::Session;
+    use filmcraft_project::Label;
+    use serde_json::{Value, json};
+
+    use super::{MAX_PROJECT_BYTES, convert, load_and_convert, place_params, plan_str, resolve_path, ticks};
 
     const SYNTHETIC: &str = include_str!("../tests/fixtures/synthetic-chronological.cstrike");
 
@@ -747,6 +902,51 @@ mod tests {
         assert_eq!(p["sourceIn"], json!(0));
         assert_eq!(p["track"], "V1");
         assert_eq!(p["audioTrack"], "A1");
+    }
+
+    #[test]
+    fn literal_percent_paths_stay_intact_while_file_uris_decode() {
+        let base = Path::new("fixtures");
+        let literal = resolve_path("clips/100%_smoke.mp4", base).unwrap();
+        assert_eq!(literal, base.join("clips/100%_smoke.mp4"));
+        let decoded = resolve_path("file:///clips/a%20b%25c.mp4", base).unwrap();
+        let expected = if cfg!(windows) { PathBuf::from("clips/a b%c.mp4") } else { PathBuf::from("/clips/a b%c.mp4") };
+        assert_eq!(decoded, if expected.is_absolute() { expected } else { base.join(expected) });
+        assert!(resolve_path("http://example.com/clip.mp4", base).is_err());
+        assert!(resolve_path("file:///bad%ZZ.mp4", base).is_err());
+    }
+
+    #[test]
+    fn offline_edit_markers_import_with_mango_color_and_initial_zoom() {
+        let mut source: Value = serde_json::from_str(SYNTHETIC).unwrap();
+        source["assets"] = json!([]);
+        source["clips"] = json!([]);
+        source["markers"] = json!([
+            {"id": 1, "time_ms": 2750, "label": "Lineup pause begins - both cameras", "color": [244, 180, 79, 255]},
+            {"id": 2, "time_ms": 3950, "label": "Lineup pause ends - both cameras", "color": [244, 180, 79, 255]},
+            {"id": 3, "time_ms": 4700, "label": "Grenade release - synchronized", "color": [244, 180, 79, 255]},
+            {"id": 4, "time_ms": 6217, "label": "Detonation", "color": [244, 180, 79, 255]}
+        ]);
+        let plan = plan_str(&source.to_string(), Path::new("fixtures")).unwrap();
+        let session = convert(plan).unwrap();
+        let seq = session.active_sequence().unwrap();
+        assert_eq!(seq.markers.len(), 4);
+        assert_eq!(seq.markers[0].name, "Lineup pause begins - both cameras");
+        assert_eq!(seq.markers[0].color, Label::Mango);
+        assert_eq!(seq.markers[3].start, ticks(6217));
+        let seq_id = session.state.active_sequence.unwrap();
+        let view = session.state.timeline_views.get(&seq_id).unwrap();
+        assert!((28.0..=100.0).contains(&view.pps));
+    }
+
+    #[test]
+    fn oversize_cstrike_file_is_refused_before_parsing() {
+        let dir = stream_fixture_dir();
+        let big = dir.join("too-large.cstrike");
+        std::fs::write(&big, vec![b' '; (MAX_PROJECT_BYTES + 1) as usize]).unwrap();
+        let report = load_and_convert(&big).err().unwrap().to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(report.contains("1 MiB"), "{report}");
     }
 
     #[test]
@@ -838,6 +1038,7 @@ mod tests {
         let seq = session.active_sequence().unwrap();
         assert_eq!(seq.video_tracks.iter().map(|t| t.items.len()).sum::<usize>(), 0);
         assert_eq!(seq.audio_tracks.iter().map(|t| t.items.len()).sum::<usize>(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -854,6 +1055,7 @@ mod tests {
         let seq = session.active_sequence().unwrap();
         assert_eq!(seq.video_tracks.iter().map(|t| t.items.len()).sum::<usize>(), 1);
         assert_eq!(seq.audio_tracks.iter().map(|t| t.items.len()).sum::<usize>(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn wav_rms_at(path: &Path, seconds: usize) -> f64 {
@@ -900,7 +1102,7 @@ mod tests {
         for clip in source["clips"].as_array_mut().unwrap() {
             clip["video_enabled"] = json!(false);
         }
-        source["capture_sources"] = json!([]); // The authored audio media is not an HLAE video capture.
+        source["capture_sources"] = json!([]);
         source["clips"][0]["volume"]["default_value"] = json!(0.5);
         let plan = plan_str(&source.to_string(), &dir).unwrap();
         let mut session = convert(plan).unwrap();

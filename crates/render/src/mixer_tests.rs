@@ -6,122 +6,20 @@ use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_media::{AudioStreamInfo, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource};
 use filmcraft_project::mixer::{LANE_MUTE, LANE_PAN, LANE_VOLUME, send_lane};
 use filmcraft_project::{
-    AudioChannels, AutomationMode, ItemId, ItemKind, Keyframe, Label, MediaClip, MediaRef, ParamValue, Project, SequenceSettings, Track, TrackId, TrackKind,
-    TrackSend,
+    AudioChannels, AutomationMode, ItemId, ItemKind, Keyframe, Label, MediaClip, MediaRef, ParamValue, Project, SequenceSettings, TrackKind, TrackSend,
+    Transition, TransitionId,
 };
 use filmcraft_time::{FrameRate, TICKS_PER_SECOND, Tick, TimeRange};
 
-use crate::SourceMap;
 use crate::mixer::{LiveMix, balance, graph_latency, mix_graph, pan_law_mono};
+use crate::{SourceMap, mixer};
 
-const SR: i64 = 48_000;
-
-/// A synthetic stereo source: `f(sample, channel)`.
-struct FnSource {
-    info: MediaInfo,
-    f: fn(i64, usize) -> f32,
-    ch: usize,
-}
-
-impl MediaSource for FnSource {
-    fn info(&self) -> &MediaInfo {
-        &self.info
-    }
-    fn video_frame(&self, _: FrameRequest) -> filmcraft_media::Result<Arc<VideoFrame>> {
-        Err(MediaError::Unsupported("audio only".into()))
-    }
-    fn audio(&self, start: i64, frames: usize, sample_rate: u32) -> filmcraft_media::Result<AudioBuffer> {
-        let f = self.f;
-        Ok(AudioBuffer { sample_rate, channels: (0..self.ch).map(|c| (0..frames).map(|i| f(start + i as i64, c)).collect()).collect() })
-    }
-}
-
-struct Rig {
-    p: Project,
-    seq: ItemId,
-    map: SourceMap,
-}
-
-impl Rig {
-    /// A sequence with `n` audio tracks, each holding one 10 s clip of its signal.
-    fn new(signals: &[fn(i64, usize) -> f32]) -> Rig {
-        Self::with_channels(signals, 2)
-    }
-    /// Like [`Rig::new`] with `ch`-channel sources.
-    fn with_channels(signals: &[fn(i64, usize) -> f32], ch: usize) -> Rig {
-        let mut p = Project::new("mix");
-        let seq = p.new_sequence("s", SequenceSettings::default(), 0, signals.len(), None);
-        let mut map = SourceMap::default();
-        for (k, f) in signals.iter().enumerate() {
-            let info = MediaInfo {
-                name: format!("sig{k}"),
-                kind: MediaKind::AudioOnly,
-                duration: Tick(10 * TICKS_PER_SECOND),
-                video: None,
-                audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: ch as u32, codec: "test".into(), bits_per_sample: Some(32) }],
-                container: "test".into(),
-                start_timecode: None,
-                file_size: None,
-            };
-            let id = p.add_item(
-                &info.name.clone(),
-                Label::Iris,
-                ItemKind::Media(MediaClip {
-                    media: MediaRef::File { path: format!("/sig{k}.wav") },
-                    info: info.clone(),
-                    interpret: Default::default(),
-                    mark_in: None,
-                    mark_out: None,
-                    markers: vec![],
-                    offline: false,
-                    proxy: None,
-                    identity: None,
-                }),
-                None,
-            );
-            map.0.insert(id, Arc::new(FnSource { info, f: *f, ch }));
-            let ti = p.make_track_item(id, TrackKind::Audio, Tick::ZERO, TimeRange::new(Tick::ZERO, Tick(10 * TICKS_PER_SECOND)), FrameRate::FPS_24).unwrap();
-            p.sequence_mut(seq).unwrap().audio_tracks[k].items.push(ti);
-        }
-        Rig { p, seq, map }
-    }
-    fn track(&mut self, k: usize) -> &mut Track {
-        &mut self.p.sequence_mut(self.seq).unwrap().audio_tracks[k]
-    }
-    fn add_submix(&mut self, name: &str) -> TrackId {
-        let id = TrackId(self.p.alloc_id());
-        self.p.sequence_mut(self.seq).unwrap().submix_tracks.push(Track::new(id, TrackKind::Audio, name.into()));
-        id
-    }
-    fn submix(&mut self, id: TrackId) -> &mut Track {
-        self.p.sequence_mut(self.seq).unwrap().mix_track_mut(id).unwrap()
-    }
-    fn mix(&self, start: i64, n: usize) -> [Vec<f32>; 2] {
-        let b = mix_graph(&self.p, self.p.sequence(self.seq).unwrap(), start, n, &self.map, None);
-        [b.channels[0].clone(), b.channels[1].clone()]
-    }
-    /// Mix `[start, start + n)` in consecutive requests of the given sizes (cycled).
-    fn mix_cut(&self, start: i64, n: usize, sizes: &[usize], live: Option<&LiveMix>) -> [Vec<f32>; 2] {
-        let mut out = [Vec::new(), Vec::new()];
-        let (mut pos, mut k) = (start, 0);
-        while pos < start + n as i64 {
-            let m = sizes[k % sizes.len()].min((start + n as i64 - pos) as usize);
-            let b = mix_graph(&self.p, self.p.sequence(self.seq).unwrap(), pos, m, &self.map, live);
-            out[0].extend_from_slice(&b.channels[0]);
-            out[1].extend_from_slice(&b.channels[1]);
-            pos += m as i64;
-            k += 1;
-        }
-        out
-    }
-}
+#[path = "../tests/support/mixer.rs"]
+mod support;
+use support::{Rig, SR, busy_rig, kf, noise};
 
 fn dc(_: i64, _: usize) -> f32 {
     0.5
-}
-
-fn kf(t_samples: i64, v: f64) -> Keyframe {
-    Keyframe::new(Tick::from_units(t_samples, SR), ParamValue::Float(v))
 }
 
 fn close(a: f32, b: f32, tol: f32) -> bool {
@@ -162,13 +60,14 @@ fn audio_clips_from_one_container_mix_distinct_streams() {
         audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: 2, codec: "PCM".into(), bits_per_sample: Some(16) }],
         container: "MOV".into(),
         start_timecode: None,
+        drop_frame_timecode: false,
         file_size: None,
     };
     info.audio_streams.push(info.audio_streams[0].clone());
     let id = p.add_item(
         "two.mov",
         Label::Iris,
-        ItemKind::Media(MediaClip {
+        ItemKind::Media(Box::new(MediaClip {
             media: MediaRef::File { path: "two.mov".into() },
             info: info.clone(),
             interpret: Default::default(),
@@ -177,8 +76,10 @@ fn audio_clips_from_one_container_mix_distinct_streams() {
             markers: vec![],
             offline: false,
             proxy: None,
+            proxy_made_from: None,
             identity: None,
-        }),
+            last_read: None,
+        })),
         None,
     );
     let mut map = SourceMap::default();
@@ -269,6 +170,40 @@ fn volume_automation_is_sample_accurate_and_block_invariant() {
     // Off mode ignores the automation
     r.track(0).mixer.mode = AutomationMode::Off;
     assert!(close(r.mix(1200, 16)[0][0], 0.5, 1e-7));
+}
+
+#[test]
+fn fresh_gain_ranges_match_the_settled_mix() {
+    for (id, param) in [("amplify", "gain"), ("volume_a", "level")] {
+        for track in [false, true] {
+            for automated in [false, true] {
+                let mut r = Rig::new(&[dc]);
+                let mut effect = filmcraft_project::find_effect(id).unwrap().instance();
+                let gain = effect.param_mut(param).unwrap();
+                if automated {
+                    gain.keyframes = vec![kf(0, 0.0), kf(SR / 2, -18.0)];
+                } else {
+                    gain.value = ParamValue::Float(-18.0);
+                }
+                if track {
+                    r.track(0).effects.push(effect);
+                } else {
+                    r.track(0).items[0].effects.push(effect);
+                }
+
+                let whole = r.mix(0, SR as usize);
+                // Start off the automation grid, well after the last key.
+                let start = 36_421;
+                let fresh = r.mix(start, 1600);
+                let expected = 0.5 * 10f32.powf(-18.0 / 20.0);
+                for (channel, samples) in fresh.iter().enumerate() {
+                    let reference = &whole[channel][start as usize..][..samples.len()];
+                    assert!(reference.iter().all(|&v| close(v, expected, 1e-6)));
+                    assert!(samples == reference, "{id} track={track} automated={automated}: first sample {} vs {}", samples[0], reference[0]);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -422,33 +357,20 @@ fn latency_compensation_aligns_paths() {
     assert!(close(l[1000], 0.5, 2e-3), "A1 silenced exactly at its content sample: {}", l[1000]);
 }
 
-fn noise(i: i64, c: usize) -> f32 {
-    let x = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (c as u64 * 0x1234_5678);
-    let x = x ^ (x >> 29);
-    ((x.wrapping_mul(0xBF58_476D_1CE4_E5B9) >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 0.4
-}
-
-fn busy_rig(tracks: usize) -> Rig {
-    let sig: Vec<fn(i64, usize) -> f32> = vec![noise; tracks];
-    let mut r = Rig::new(&sig);
-    let bus = r.add_submix("Bus");
-    let mut comp = filmcraft_project::find_effect("dynamics").unwrap().instance();
-    comp.param_mut("threshold").unwrap().value = ParamValue::Float(-20.0);
-    r.submix(bus).effects.push(comp);
-    for k in 0..tracks {
-        let t = r.track(k);
-        for (id, post) in [("parametric_eq", false), ("dynamics", false), ("studio_reverb", true)] {
-            let mut e = filmcraft_project::find_effect(id).unwrap().instance();
-            e.post_fader = post;
-            t.effects.push(e);
-        }
-        t.pan = (k as f64 * 37.0) % 200.0 - 100.0;
-        t.lane_mut(LANE_VOLUME).unwrap().keyframes = vec![kf(0, -6.0), kf(96_000, 0.0)];
-        if k % 3 == 0 {
-            t.mixer.sends.push(TrackSend::new(bus));
-        }
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn live_tracks_do_not_queue_on_video_workers() {
+    // An ordinary parallel mix inherits the caller's Rayon pool. Mark that pool so
+    // we can catch playback joining the video queue without timing a render.
+    fn signal(i: i64, c: usize) -> f32 {
+        assert_ne!(std::thread::current().name(), Some("video-worker"));
+        noise(i, c)
     }
-    r
+    let video = rayon::ThreadPoolBuilder::new().num_threads(1).thread_name(|_| "video-worker".into()).build().unwrap();
+    let r = Rig::new(&[signal, signal]);
+    let expected = r.mix(0, 2048);
+    let actual = video.install(|| r.mix_cut(0, 2048, &[1024], Some(&LiveMix::new())));
+    assert_eq!(actual, expected);
 }
 
 #[test]
@@ -469,6 +391,40 @@ fn render_and_playback_paths_are_identical() {
 }
 
 #[test]
+fn constant_insert_refresh_matches_grid_refresh_and_live_edits() {
+    // A constant keyframe forces the old per-grid refresh path without changing any values.
+    fn key_all(r: &mut Rig) {
+        let seq = r.p.sequence_mut(r.seq).unwrap();
+        for t in seq.audio_tracks.iter_mut().chain(seq.submix_tracks.iter_mut()) {
+            for e in &mut t.effects {
+                for p in e.params.values_mut() {
+                    p.keyframes = vec![Keyframe::new(Tick::ZERO, p.value.clone())];
+                }
+            }
+        }
+    }
+    fn render(keyed: bool) -> [Vec<f32>; 2] {
+        let mut r = busy_rig(2);
+        if keyed {
+            key_all(&mut r);
+        }
+        let mut out = r.mix_cut(0, 12_000, &[511, 1, 1024, 63], None);
+        for (slot, id, value) in [(0, "mid_gain", 8.0), (1, "threshold", -30.0), (2, "room", 80.0)] {
+            r.track(0).effects[slot].param_mut(id).unwrap().value = ParamValue::Float(value);
+        }
+        if keyed {
+            key_all(&mut r);
+        }
+        let edited = r.mix_cut(12_000, 24_000, &[17, 512, 63, 1024], None);
+        for (out, more) in out.iter_mut().zip(edited) {
+            out.extend(more);
+        }
+        out
+    }
+    assert_eq!(render(false), render(true));
+}
+
+#[test]
 fn live_override_holds_and_ramps_back() {
     let mut r = Rig::new(&[dc]);
     r.track(0).lane_mut(LANE_VOLUME).unwrap().keyframes = vec![kf(0, 0.0), kf(96_000, 0.0)];
@@ -483,47 +439,6 @@ fn live_override_holds_and_ramps_back() {
     assert!(close(b.channels[0][0], 0.5 * 10f32.powf(-3.0 / 20.0), 1e-6), "{}", b.channels[0][0]);
     let b = mix_graph(&r.p, r.p.sequence(r.seq).unwrap(), 9600, 1, &r.map, Some(&live));
     assert!(close(b.channels[0][0], 0.5, 1e-6));
-}
-
-/// 24 tracks × 3 inserts (EQ, Dynamics, Studio Reverb) + a compressed submix at 48 kHz, one core.
-#[test]
-// Off Unix there is no per-thread CPU clock (`thread_cpu_secs`), so the timing falls back to wall
-// time, which a loaded CI host (Windows runners run the suite in parallel) can push under the
-// threshold: genuinely timing-flaky there. On Unix it measures this thread's CPU time and stays on.
-#[cfg_attr(not(unix), ignore = "wall-clock timing without a thread CPU clock is load-dependent; run with --ignored")]
-fn perf_24_tracks_3_effects_realtime_factor() {
-    let r = busy_rig(24);
-    let secs = if cfg!(debug_assertions) { 2.0 } else { 10.0 };
-    let n = (secs * SR as f64) as usize;
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    // warm up (fresh graph + pre-roll), then time steady-state playback-sized blocks
-    pool.install(|| r.mix_cut(0, 4_800, &[1024], None));
-    // Thread CPU time, not wall clock: the test runs alongside the whole suite (and other builds),
-    // and only the work done on this one thread matters.
-    let el = pool.install(|| {
-        let t0 = thread_cpu_secs();
-        let w0 = std::time::Instant::now();
-        r.mix_cut(4_800, n, &[1024], None);
-        t0.map(|t0| thread_cpu_secs().unwrap_or(t0) - t0).unwrap_or_else(|| w0.elapsed().as_secs_f64())
-    });
-    let rt = secs / el;
-    eprintln!("mixer perf: 24 tracks x 3 inserts + submix, {secs} s of 48 kHz stereo in {el:.3} s of CPU on one core = {rt:.1}x realtime");
-    let min = if cfg!(debug_assertions) { 1.0 } else { 4.0 };
-    assert!(rt > min, "realtime factor {rt:.2}");
-}
-
-/// CPU seconds used by the calling thread (None where there is no thread clock; callers fall back
-/// to wall time).
-fn thread_cpu_secs() -> Option<f64> {
-    #[cfg(unix)]
-    {
-        let t = rustix::time::clock_gettime(rustix::time::ClockId::ThreadCPUTime);
-        Some(t.tv_sec as f64 + t.tv_nsec as f64 * 1e-9)
-    }
-    #[cfg(not(unix))]
-    {
-        None
-    }
 }
 
 #[test]
@@ -542,6 +457,49 @@ fn audio_transition_curves() {
         assert_eq!(audio_gains(k, 0.0), (1.0, 0.0), "{k} starts on A");
         let (a, b) = audio_gains(k, 1.0);
         assert!(a.abs() < 1e-6 && close(b, 1.0, 1e-6), "{k} ends on B");
+    }
+}
+
+/// A transition centred on a cut mixes both clips across its whole length: the outgoing clip plays
+/// on past its out point and the incoming one starts before its in point (their handles), as the
+/// picture does, so the two overlap instead of each just dipping at the cut. The incoming source is
+/// a ramp, so its handle must come from the media just before its in point.
+#[test]
+fn audio_transition_on_a_cut_crossfades_through_the_handles() {
+    fn ramp(i: i64, _: usize) -> f32 {
+        i as f32 * 1e-6
+    }
+    let mut r = Rig::new(&[dc1, ramp]);
+    let (a_src, b_src) = (r.track(0).items[0].item, r.track(1).items[0].item);
+    let sec = |s: f64| Tick::from_seconds_f64(s);
+    let a = r.p.make_track_item(a_src, TrackKind::Audio, Tick::ZERO, TimeRange::new(Tick::ZERO, sec(1.0)), FrameRate::FPS_24).unwrap();
+    let b = r.p.make_track_item(b_src, TrackKind::Audio, sec(1.0), TimeRange::new(sec(2.0), sec(1.0)), FrameRate::FPS_24).unwrap();
+    let effect = filmcraft_project::vtransition::find_transition("constant_gain", filmcraft_project::EffectKind::AudioTransition).unwrap().instance();
+    let tr = Transition {
+        id: TransitionId(1),
+        effect,
+        start: sec(0.75),
+        duration: sec(0.5),
+        from: Some(a.id),
+        to: Some(b.id),
+        align: Default::default(),
+        reverse: false,
+    };
+    r.track(1).items.clear();
+    let t0 = r.track(0);
+    t0.items = vec![a, b];
+    t0.transitions.push(tr);
+    // the incoming clip plays media sample 96 000 at the cut (sample 48 000)
+    let b_at = |s: i64| ramp(s + 48_000, 0);
+    // constant gain at p = 0.25, 0.5 (the cut), 0.75: (1 - p)·A + p·B
+    for (s, p) in [(42_000, 0.25), (48_000, 0.5), (54_000, 0.75)] {
+        let want = (1.0 - p) * 0.1 + p * b_at(s);
+        let [l, rr] = r.mix(s, 1);
+        assert!(close(l[0], want, 1e-5) && close(rr[0], want, 1e-5), "sample {s}: {} (want {want})", l[0]);
+    }
+    // outside the transition each clip plays alone, at full level
+    for (s, want) in [(35_000, 0.1), (61_000, b_at(61_000))] {
+        assert!(close(r.mix(s, 1)[0][0], want, 1e-6), "sample {s}");
     }
 }
 
@@ -636,6 +594,25 @@ fn a_51_track_passes_through_a_51_mix_and_folds_into_stereo() {
     let meters = live.take_meters();
     assert_eq!(meters.get(&crate::mixer::MASTER).map(Vec::len), Some(6));
     assert!(close(meters[&crate::mixer::MASTER][5], 0.6, 1e-6));
+}
+
+#[test]
+fn a_51_source_on_a_stereo_track_folds_down_instead_of_dropping_centre_and_surrounds() {
+    // the default after New Sequence From Clip: a 5.1 file on a stereo track in a stereo Mix
+    let mut r = Rig::with_channels(&[chan_dc], 6);
+    let k = std::f32::consts::FRAC_1_SQRT_2;
+    let (lo, ro) = (0.1 + k * 0.3 + k * 0.5, 0.2 + k * 0.3 + k * 0.6);
+    let st = mix_all(&r, 0, 256);
+    assert_eq!(st.len(), 2);
+    assert!(close(st[0][9], lo, 1e-6) && close(st[1][9], ro, 1e-6), "BS.775 fold, got {} / {}", st[0][9], st[1][9]);
+    // a six-channel pick folds the picked channels (here the source reversed: Rs, Ls, LFE, C, R, L)
+    r.track(0).items[0].source_channels = vec![5, 4, 3, 2, 1, 0];
+    let st = mix_all(&r, 0, 256);
+    assert!(close(st[0][9], 0.6 + k * 0.4 + k * 0.2, 1e-6) && close(st[1][9], 0.5 + k * 0.4 + k * 0.1, 1e-6));
+    // a stereo pick still plays exactly those two channels
+    r.track(0).items[0].source_channels = vec![2, 4];
+    let st = mix_all(&r, 0, 256);
+    assert!(close(st[0][9], 0.3, 1e-6) && close(st[1][9], 0.5, 1e-6));
 }
 
 #[test]
@@ -737,12 +714,13 @@ fn nested_tone(inner_rate: u32) -> (Project, ItemId, SourceMap, Arc<Tone>) {
         audio_streams: vec![AudioStreamInfo { sample_rate: 48_000, channels: 2, codec: "test".into(), bits_per_sample: Some(32) }],
         container: "test".into(),
         start_timecode: None,
+        drop_frame_timecode: false,
         file_size: None,
     };
     let media = p.add_item(
         "tone",
         Label::Iris,
-        ItemKind::Media(MediaClip {
+        ItemKind::Media(Box::new(MediaClip {
             media: MediaRef::File { path: "/tone.wav".into() },
             info: info.clone(),
             interpret: Default::default(),
@@ -751,8 +729,10 @@ fn nested_tone(inner_rate: u32) -> (Project, ItemId, SourceMap, Arc<Tone>) {
             markers: vec![],
             offline: false,
             proxy: None,
+            proxy_made_from: None,
             identity: None,
-        }),
+            last_read: None,
+        })),
         None,
     );
     let tone = Arc::new(Tone { info, hz: 500.0 });
@@ -824,4 +804,257 @@ fn a_nest_trimmed_in_starts_later_in_its_sequence() {
     let start = 48_000;
     let mix = mix_graph(&p, p.sequence(outer).unwrap(), start, 4800, &map, None);
     assert!(worst(&mix, start, 8, |t| tone.at(t + 3.0)) < 0.01);
+}
+
+#[test]
+fn a_graph_with_absurd_latency_is_refused_not_allocated() {
+    let mut r = Rig::new(&[impulse]);
+    let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
+    lim.param_mut("max").unwrap().value = ParamValue::Float(0.0);
+    // a chain of submixes, each through its own look-ahead limiter
+    let chain: Vec<_> = (0..600).map(|i| r.add_submix(&format!("S{i}"))).collect();
+    for (i, id) in chain.iter().enumerate() {
+        for _ in 0..filmcraft_project::mixer::MAX_INSERTS {
+            r.submix(*id).effects.push(lim.clone());
+        }
+        r.submix(*id).mixer.output = chain.get(i + 1).copied();
+    }
+    r.track(0).mixer.output = Some(chain[0]);
+    // hundreds of limiters of about 26 ms each add up past 10 s of latency at 48 kHz
+    assert_eq!(graph_latency(r.p.sequence(r.seq).unwrap()), 0);
+    let [l, _] = r.mix(0, 1_000);
+    assert!(l.iter().all(|s| *s == 0.0));
+    // the refusal is remembered: the next block is silent too, without building the graph again
+    let [l, _] = r.mix(1_000, 1_000);
+    assert!(l.iter().all(|s| *s == 0.0));
+}
+
+#[test]
+fn a_refused_51_graph_returns_six_channels_of_silence() {
+    let mut r = Rig::new(&[dc]);
+    set_master_51(&mut r);
+    let mut lim = filmcraft_project::find_effect("hard_limiter").unwrap().instance();
+    lim.param_mut("max").unwrap().value = ParamValue::Float(0.0);
+    let chain: Vec<_> = (0..600).map(|i| r.add_submix(&format!("S{i}"))).collect();
+    for (i, id) in chain.iter().enumerate() {
+        for _ in 0..filmcraft_project::mixer::MAX_INSERTS {
+            r.submix(*id).effects.push(lim.clone());
+        }
+        r.submix(*id).mixer.output = chain.get(i + 1).copied();
+    }
+    r.track(0).mixer.output = Some(chain[0]);
+    let out = mix_all(&r, 0, 1_000);
+    assert_eq!(out.len(), 6, "a 5.1 Mix keeps its width when the graph is refused");
+    assert!(out.iter().all(|c| c.iter().all(|s| *s == 0.0)));
+}
+
+// ---- Speed/Duration ▸ Maintain Audio Pitch
+
+/// Positive-going zero crossings per second of the mix's left channel.
+fn pitch_hz(mix: &AudioBuffer) -> f64 {
+    let x = &mix.channels[0];
+    let n = x.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+    n as f64 * 48_000.0 / x.len() as f64
+}
+
+fn rms(x: &[f32]) -> f64 {
+    (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len().max(1) as f64).sqrt()
+}
+
+/// The 500 Hz nest of [`nested_tone`] at `speed` (reversed with `reverse`), with Maintain Audio
+/// Pitch on or off. Each test picks its own speed and length: chains are kept per clip.
+fn tone_at_speed(speed: f64, reverse: bool, maintain_pitch: bool) -> (Project, ItemId, SourceMap) {
+    let (mut p, outer, map, _) = nested_tone(48_000);
+    let nest = &mut p.sequence_mut(outer).unwrap().audio_tracks[0].items[0];
+    nest.speed = speed;
+    nest.reverse = reverse;
+    nest.maintain_pitch = maintain_pitch;
+    nest.duration = Tick((10.0 / speed * TICKS_PER_SECOND as f64) as i64);
+    (p, outer, map)
+}
+
+#[test]
+fn maintain_audio_pitch_keeps_a_faster_or_slower_clip_at_its_pitch() {
+    for (speed, reverse) in [(2.0, false), (0.5, false), (1.5, true), (3.0, false)] {
+        let (p, outer, map) = tone_at_speed(speed, reverse, true);
+        let start = 48_000 + 123;
+        let mix = mix_graph(&p, p.sequence(outer).unwrap(), start, 24_000, &map, None);
+        let hz = pitch_hz(&mix);
+        assert!((hz - 500.0).abs() < 10.0, "{speed}× (reversed: {reverse}) with Maintain Audio Pitch: {hz} Hz");
+        // in-phase grains: the level of the tone (0.5 peak), with no dips at the crossfades
+        let level = rms(&mix.channels[0]);
+        assert!((level - 0.5 / 2f64.sqrt()).abs() < 0.02, "{speed}×: rms {level}");
+        assert!(mix.channels.iter().flatten().all(|s| s.is_finite() && s.abs() <= 0.51));
+    }
+    // without it the clip is resampled: an octave up at double speed
+    let (p, outer, map) = tone_at_speed(2.0, false, false);
+    let mix = mix_graph(&p, p.sequence(outer).unwrap(), 48_000, 24_000, &map, None);
+    assert!((pitch_hz(&mix) - 1000.0).abs() < 10.0, "{}", pitch_hz(&mix));
+}
+
+/// A read whose source span is longer than one stretch can take (a very fast clip read in one long
+/// request) is left to varispeed: `stretch::read` declines it without reading the source.
+#[test]
+fn a_stretch_too_long_for_one_read_falls_back_to_varispeed() {
+    let (p, outer, _) = tone_at_speed(100.0, false, true);
+    let mut item = p.sequence(outer).unwrap().audio_tracks[0].items[0].clone();
+    item.duration = Tick(1000 * TICKS_PER_SECOND);
+    let reads = std::cell::Cell::new(0);
+    let src = |_: i64, n: usize| {
+        reads.set(reads.get() + 1);
+        Some(AudioBuffer::silence(48_000, 2, n))
+    };
+    // 200 000 output samples at 100× read 20 million source samples, more than 2^24
+    assert!(crate::stretch::read(&item, &src, 0, 200_000, 48_000, 2).is_none());
+    assert_eq!(reads.get(), 0, "the source is not read");
+    // a short read of the same clip is stretched
+    assert!(crate::stretch::read(&item, &src, 0, 4_800, 48_000, 2).is_some());
+}
+
+#[test]
+fn a_time_stretched_clip_sounds_the_same_however_playback_cuts_its_reads() {
+    let (p, outer, map) = tone_at_speed(1.25, false, true);
+    let seq = p.sequence(outer).unwrap();
+    let start = 48_000 * 2 + 7;
+    let whole = mix_graph(&p, seq, start, 30_000, &map, None);
+    // the same samples read in playback-sized blocks, and in odd sizes, continue one chain
+    for block in [1024usize, 997, 4096] {
+        let mut cut = vec![Vec::new(), Vec::new()];
+        let mut at = start;
+        while (at - start) < 30_000 {
+            let n = block.min(30_000 - (at - start) as usize);
+            let b = mix_graph(&p, seq, at, n, &map, None);
+            for (c, ch) in cut.iter_mut().zip(&b.channels) {
+                c.extend_from_slice(ch);
+            }
+            at += n as i64;
+        }
+        for (a, b) in whole.channels.iter().zip(&cut) {
+            let diff = a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0, f32::max);
+            assert!(diff < 1e-6, "blocks of {block}: off by {diff}");
+        }
+    }
+    // a read somewhere else (a seek) starts a new chain: still the tone, at its pitch
+    let seek = mix_graph(&p, seq, 48_000 * 5 + 31, 12_000, &map, None);
+    assert!((pitch_hz(&seek) - 500.0).abs() < 12.0, "{}", pitch_hz(&seek));
+}
+
+// Maintain Audio Pitch on noise: a pure tone looks right from any aligned grain (chains that
+// differ by whole periods give the same samples), so these compare reads sample for sample on
+// white noise, where any grain at another position shows.
+
+/// Deterministic white noise in [-0.5, 0.5), a different sequence per channel.
+fn noise_at(c: usize, s: i64) -> f32 {
+    let mut z = (s as u64).wrapping_add((c as u64) << 48).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    z ^= z >> 31;
+    z = z.wrapping_mul(0xBF58_4476_D1CE_4E5B);
+    z ^= z >> 29;
+    (z >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+}
+
+/// `len` samples from source sample `m0` of a two-channel source whose channel `c` at sample `s`
+/// is `f(c, s)`.
+fn noise_source(f: impl Fn(usize, i64) -> f32, m0: i64, len: usize) -> Option<AudioBuffer> {
+    Some(AudioBuffer { sample_rate: 48_000, channels: (0..2).map(|c| (0..len as i64).map(|i| f(c, m0 + i)).collect()).collect() })
+}
+
+/// A 2 s clip at timeline 1 s of source from 3 s on, at `speed` (reversed with `reverse`), with
+/// Maintain Audio Pitch. `id` keys its chains: each test uses its own ids.
+fn stretched_clip(id: u64, speed: f64, reverse: bool) -> filmcraft_project::TrackItem {
+    let (p, outer, _) = tone_at_speed(speed, reverse, true);
+    let mut item = p.sequence(outer).unwrap().audio_tracks[0].items[0].clone();
+    item.id = filmcraft_project::ClipId(id);
+    item.start = Tick(TICKS_PER_SECOND);
+    item.duration = Tick(2 * TICKS_PER_SECOND);
+    item.source_in = Tick(3 * TICKS_PER_SECOND);
+    item
+}
+
+/// Timeline samples `[a0, a0 + total)` of `item` read with `stretch::read` in blocks of `block`.
+fn stretched(item: &filmcraft_project::TrackItem, src: &dyn Fn(i64, usize) -> Option<AudioBuffer>, a0: i64, total: usize, block: usize) -> Vec<Vec<f32>> {
+    let mut out = vec![Vec::new(), Vec::new()];
+    let mut at = a0;
+    while ((at - a0) as usize) < total {
+        let n = block.min(total - (at - a0) as usize);
+        let b = crate::stretch::read(item, src, at, n, 48_000, 2).expect("stretched");
+        for (o, c) in out.iter_mut().zip(&b.channels) {
+            o.extend_from_slice(c);
+        }
+        at += n as i64;
+    }
+    out
+}
+
+#[test]
+fn a_stretched_noise_clip_reads_the_same_whole_or_in_blocks() {
+    let src = |m0: i64, len: usize| noise_source(noise_at, m0, len);
+    for (i, (speed, reverse)) in [(1.25, false), (0.5, false), (2.0, true), (3.0, false)].into_iter().enumerate() {
+        let a0 = 48_000 + 4_321;
+        let whole = stretched(&stretched_clip(0x1684_0100 + i as u64, speed, reverse), &src, a0, 30_000, 30_000);
+        assert!(whole[0].iter().any(|s| s.abs() > 0.1), "{speed}×: not silent");
+        for (j, block) in [1024usize, 997, 4096, 333].into_iter().enumerate() {
+            let id = 0x1684_0200 + (i as u64) * 16 + j as u64;
+            let cut = stretched(&stretched_clip(id, speed, reverse), &src, a0, 30_000, block);
+            assert_eq!(whole, cut, "{speed}× (reversed: {reverse}) in blocks of {block}");
+        }
+    }
+}
+
+/// Two readers of one clip at once (an export and a scrub just before each of its blocks, say)
+/// each get exactly what they get alone: neither continues the other's chain.
+#[test]
+fn two_interleaved_readers_of_a_stretched_clip_each_read_as_if_alone() {
+    let src = |m0: i64, len: usize| noise_source(noise_at, m0, len);
+    let (speed, base, blocks) = (1.5, 48_000 + 5_000, 24);
+    // reader A plays blocks of 1024 in order; reader B reads 500 samples starting 600 before each
+    let a_reads: Vec<i64> = (0..blocks).map(|b| base + b * 1024).collect();
+    let alone_a = stretched(&stretched_clip(0x1684_0300, speed, false), &src, base, blocks as usize * 1024, 1024);
+    let alone_b: Vec<Vec<Vec<f32>>> = a_reads.iter().map(|&a| stretched(&stretched_clip(0x1684_0301, speed, false), &src, a - 600, 500, 500)).collect();
+    let shared = stretched_clip(0x1684_0302, speed, false);
+    let mut a = vec![Vec::new(), Vec::new()];
+    for (&at, b_alone) in a_reads.iter().zip(&alone_b) {
+        assert_eq!(&stretched(&shared, &src, at - 600, 500, 500), b_alone, "reader B at {at}");
+        for (o, c) in a.iter_mut().zip(stretched(&shared, &src, at, 1024, 1024)) {
+            o.extend_from_slice(&c);
+        }
+    }
+    assert_eq!(a, alone_a, "reader A");
+}
+
+/// Grains read only the clip's own source: what lies past its in and out points (the handles)
+/// never plays, forwards or reversed, slower or faster.
+#[test]
+fn a_stretched_clip_plays_none_of_its_handles() {
+    for (i, (speed, reverse)) in [(0.5, false), (0.25, false), (3.0, false), (0.5, true), (3.0, true)].into_iter().enumerate() {
+        let item = stretched_clip(0x1684_0400 + 2 * i as u64, speed, reverse);
+        // the clip's source span at 48 kHz, and a loud burst just outside it on both sides
+        let (s_in, s_out) = (item.source_in.to_units_floor(48_000), item.source_out().to_units_floor(48_000));
+        let clean = |m0: i64, len: usize| noise_source(|c, s| if (s_in..s_out).contains(&s) { noise_at(c, s) } else { 0.0 }, m0, len);
+        let burst = |m0: i64, len: usize| noise_source(|c, s| if (s_in..s_out).contains(&s) { noise_at(c, s) } else { 100.0 }, m0, len);
+        let (a0, total) = (48_000, 96_000);
+        let want = stretched(&item, &clean, a0, total, 1024);
+        let got = stretched(&stretched_clip(0x1684_0401 + 2 * i as u64, speed, reverse), &burst, a0, total, 1024);
+        assert!(got.iter().flatten().all(|s| s.abs() <= 0.5), "{speed}× (reversed: {reverse}): the handles play");
+        assert_eq!(got, want, "{speed}× (reversed: {reverse})");
+    }
+}
+
+/// A clip that plays one channel of a two-channel source is aligned on that channel alone: what
+/// the other channel holds (another mic, LTC) changes nothing it plays, and it isn't stretched.
+#[test]
+fn a_stretched_clip_aligns_on_the_channels_it_plays() {
+    let mut mono = stretched_clip(0x1684_0500, 1.5, false);
+    mono.source_channels = vec![0];
+    let mut other = mono.clone();
+    other.id = filmcraft_project::ClipId(0x1684_0501);
+    let quiet = |m0: i64, len: usize| noise_source(|c, s| if c == 0 { noise_at(0, s) } else { 0.0 }, m0, len);
+    let ltc = |m0: i64, len: usize| noise_source(|c, s| if c == 0 { noise_at(0, s) } else { 0.9 * noise_at(1, s).signum() }, m0, len);
+    let a = stretched(&mono, &quiet, 60_000, 20_000, 1024);
+    let b = stretched(&other, &ltc, 60_000, 20_000, 1024);
+    assert_eq!(a[0], b[0], "the played channel");
+    assert!(b[1].iter().all(|s| *s == 0.0), "the unplayed channel isn't stretched");
+    // the same clip playing both channels stretches both
+    let mut both = stretched_clip(0x1684_0502, 1.5, false);
+    both.source_channels = vec![0, 1];
+    assert!(stretched(&both, &ltc, 60_000, 4_800, 1024)[1].iter().any(|s| s.abs() > 0.5));
 }

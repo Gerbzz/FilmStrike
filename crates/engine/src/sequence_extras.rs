@@ -9,7 +9,7 @@
 //! | `captions.showActiveOnly` | Sequence ▸ Captions ▸ Show Active Caption Tracks Only | |
 //! | `markers.addFlashCue` | Markers ▸ Add Flash Cue Marker… | `MarkerKind::FlashCue` |
 //!
-//! **Simplify Sequence** (Premiere 26): makes a copy named "<name> (Simplified)" and opens it;
+//! **Simplify Sequence** (Premiere 26): makes a copy named "`<name>` (Simplified)" and opens it;
 //! the original is untouched. Options: remove disabled clips, remove empty tracks, close gaps (spans
 //! where no track has a clip), move video clips down to the lowest free track, remove video / audio
 //! effects (standard effects; Motion, Opacity, Volume… are kept), remove text (graphic clips and
@@ -20,7 +20,7 @@ use filmcraft_project::{ClipId, ItemKind, Label, Marker, MarkerId, MarkerKind, S
 use filmcraft_time::{Tick, TimeRange};
 use serde_json::{Value, json};
 
-use crate::commands::{CommandSpec, bad, bool_p, f64_p, has_seq, str_p, time_p, u64_p};
+use crate::commands::{CommandSpec, bad, bool_p, f64_p, has_seq, marker_color_p, sequence_time_p, str_p, u64_p};
 use crate::{EngineError, Result, Session};
 
 type Run = fn(&mut Session, &Value) -> Result<Value>;
@@ -35,7 +35,7 @@ fn spec(
     enabled: Enabled,
     run: Run,
 ) -> CommandSpec {
-    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: true }
+    CommandSpec { id, label, menu, shortcut, params, enabled, run, journal: true, named: crate::commands::NamedKeys::NONE }
 }
 
 pub(crate) fn commands() -> Vec<CommandSpec> {
@@ -50,13 +50,15 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             has_clips_or_edit_points,
             apply_default_transitions,
         ),
-        spec("sequence.normalizeMixTrack", "Normalize Mix Track…", &["Sequence"], None, r#"{"db":f64=0}"#, has_audio_clips, normalize_mix),
+        spec("sequence.normalizeMixTrack", "Normalize Mix Track…", &["Sequence"], None, r#"{"db":f64=0}"#, has_audio_clips, |s, p| {
+            s.one_undo_step("Normalize Mix Track", |s| normalize_mix(s, p))
+        }),
         spec(
             "sequence.transcribe",
             "Transcribe Sequence…",
             &["Sequence"],
             None,
-            r#"{"track":"mix"|"A1"|id?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?,"model":str?}"#,
+            r#"{"track":"mix"|"A1"|id?,"language":"en|auto"?,"diarize":bool?,"maxSpeakers":n?,"model":str?,"mode":"auto|whole|segmented"?,"partSeconds":0|600?,"wait":bool=true}"#,
             can_transcribe_sequence,
             transcribe,
         ),
@@ -65,7 +67,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Simplify Sequence…",
             &["Sequence"],
             None,
-            r#"{"name":str?,"removeDisabled":bool=true,"removeEmptyTracks":bool=true,"closeGaps":bool=false,"moveClipsDown":bool=false,"removeVideoEffects":bool=false,"removeAudioEffects":bool=false,"removeText":bool=false,"keep":"both|video|audio"}"#,
+            r#"{"name":str?,"removeDisabled":bool=true,"removeEmptyTracks":bool=true,"closeGaps":bool=false,"moveClipsDown":bool=false,"removeVideoEffects":bool=false,"removeAudioEffects":bool=false,"removeText":bool=false,"keep":"both|video|audio"?}"#,
             has_seq,
             simplify,
         ),
@@ -83,7 +85,7 @@ pub(crate) fn commands() -> Vec<CommandSpec> {
             "Add Flash Cue Marker…",
             &["Markers"],
             None,
-            r#"{"time":ticks?,"name":str?,"comment":str?,"color":label?}"#,
+            r#"{"time":ticks?,"name":str?,"comment":str?,"color":label_or_hex?,"author":str?}"#,
             has_seq,
             add_flash_cue,
         ),
@@ -134,9 +136,45 @@ fn apply_default_transitions(s: &mut Session, p: &Value) -> Result<Value> {
         return crate::trim::apply_default_transitions(s);
     }
     let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let edges = clip_edges(q, &clips);
+    apply_at_edges(s, edges, &Value::Null, "Apply Default Transitions")
+}
+
+/// Apply Video / Audio Transition (⌘D / ⇧⌘D) with clips or edit points of `kind` selected: the
+/// transition goes at the selected clips' edges (as Apply Default Transitions to Selection), or at
+/// the selected edit points, instead of at the playhead (#1124). `None` when nothing of `kind` is
+/// selected. `p`'s settings (`effect`, `frames`, `params`, `reverse`) apply to every edge. An edge
+/// on a locked track refuses the whole command before anything changes, so the unlocked part of
+/// the selection is not left half done with no sign of what was left out.
+pub(crate) fn apply_to_selection(s: &mut Session, p: &Value, kind: TrackKind) -> Result<Option<Value>> {
+    let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
+    let on_kind = |c: ClipId| q.find_item(c).and_then(|(t, _)| q.track(t)).is_some_and(|t| t.kind == kind);
+    let clips: Vec<ClipId> = s.state.selection.iter().copied().filter(|c| on_kind(*c)).collect();
+    let edges = if clips.is_empty() {
+        s.state.edit_points.iter().filter(|e| on_kind(e.clip)).map(|e| (kind, e.clip, if e.out { "out" } else { "in" })).collect()
+    } else {
+        clip_edges(q, &clips)
+    };
+    // an explicit `edge` keeps only that side of each selected clip
+    let edges: Vec<_> = match p.get("edge").and_then(Value::as_str) {
+        Some(only) => edges.into_iter().filter(|e| e.2 == only).collect(),
+        None => edges,
+    };
+    if clips.is_empty() && edges.is_empty() {
+        return Ok(None);
+    }
+    if edges.iter().any(|e| q.find_item(e.1).and_then(|(t, _)| q.track(t)).is_some_and(|t| t.locked)) {
+        return Err(edit::EditError::Locked.into());
+    }
+    let label = if kind == TrackKind::Video { "Apply Video Transition" } else { "Apply Audio Transition" };
+    apply_at_edges(s, edges, p, label).map(Some)
+}
+
+/// The In and Out edges of `clips`, one per cut; edges that already have a transition keep it.
+fn clip_edges(q: &Sequence, clips: &[ClipId]) -> Vec<(TrackKind, ClipId, &'static str)> {
     // (track, clip, edge) per distinct cut
     let mut edges: Vec<(TrackKind, ClipId, &'static str, Tick, TrackId)> = Vec::new();
-    for c in &clips {
+    for c in clips {
         let Some((tid, it)) = q.find_item(*c) else { continue };
         let Some(tr) = q.track(tid) else { continue };
         for (edge, at) in [("in", it.start), ("out", it.end())] {
@@ -150,20 +188,42 @@ fn apply_default_transitions(s: &mut Session, p: &Value) -> Result<Value> {
             edges.push((tr.kind, *c, edge, at, tid));
         }
     }
-    let n0 = s.history.undo.len();
-    let mut ids = Vec::new();
+    edges.into_iter().map(|(kind, clip, edge, _, _)| (kind, clip, edge)).collect()
+}
+
+/// Apply a transition at each (track kind, clip, edge) with `settings`, as one undo step `label`.
+fn apply_at_edges(s: &mut Session, edges: Vec<(TrackKind, ClipId, &'static str)>, settings: &Value, label: &str) -> Result<Value> {
+    // Plan every edge against the current sequence, then commit them in one `edit_sequence` so a
+    // large selection keeps only one pre-action project snapshot instead of one per edge (#4825).
+    // A failed edge is skipped and does not roll back the others; an error is returned only when
+    // no transition could be applied.
+    let mut planned = Vec::new();
     let mut errors = Vec::new();
-    for (kind, clip, edge, _, _) in edges {
-        let cmd = if kind == TrackKind::Video { "sequence.applyVideoTransition" } else { "sequence.applyAudioTransition" };
-        match s.execute(cmd, json!({"clip": clip.0, "edge": edge})) {
-            Ok(r) => ids.push(r["transition"].clone()),
+    for (kind, clip, edge) in edges {
+        let mut args = settings.as_object().cloned().unwrap_or_default();
+        args.insert("clip".into(), json!(clip.0));
+        args.insert("edge".into(), json!(edge));
+        match crate::commands::preview_transition(s, &Value::Object(args), kind) {
+            Ok(plan) => planned.push(plan),
             Err(e) => errors.push(e.to_string()),
         }
     }
-    crate::clip_ops::collapse_history(s, n0, "Apply Default Transitions");
-    if ids.is_empty() {
+    if planned.is_empty() {
         return Err(EngineError::Other(errors.into_iter().next().unwrap_or_else(|| "no transition could be applied to the selection".into())));
     }
+    let ids = s.edit_sequence(label, |q, ctx, _| {
+        let mut ids = Vec::new();
+        for (track, tr) in planned {
+            match edit::add_transition(q, track, tr, ctx) {
+                Ok(id) => ids.push(json!(id.0)),
+                Err(e) => errors.push(e.to_string()),
+            }
+        }
+        if ids.is_empty() {
+            return Err(EngineError::Other(errors.into_iter().next().unwrap_or_else(|| "no transition could be applied to the selection".into())));
+        }
+        Ok(ids)
+    })?;
     Ok(json!({"transitions": ids}))
 }
 
@@ -203,7 +263,6 @@ fn normalize_mix(s: &mut Session, p: &Value) -> Result<Value> {
     if !first.is_finite() {
         return Err(EngineError::Other("the mix is silent: nothing to normalize".into()));
     }
-    let n0 = s.history.undo.len();
     let mut peak = first;
     for _ in 0..3 {
         let delta = target - peak;
@@ -216,7 +275,6 @@ fn normalize_mix(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         peak = mix_peak_db(s)?;
     }
-    crate::clip_ops::collapse_history(s, n0, "Normalize Mix Track");
     let after = s.active_sequence().map(|q| q.master_volume_db).unwrap_or(0.0);
     Ok(json!({"peakBeforeDb": first, "peakDb": peak, "gainDb": after - before, "masterVolumeDb": after}))
 }
@@ -228,6 +286,13 @@ fn normalize_mix(s: &mut Session, p: &Value) -> Result<Value> {
 /// Sequence ▸ Transcribe Sequence…: transcribe the media of the sequence's audio clips (all audio
 /// tracks — "Mix" — or one track) with `transcript.generate`.
 fn transcribe(s: &mut Session, p: &Value) -> Result<Value> {
+    let params = transcribe_params(s, p)?;
+    s.execute("transcript.generate", params)
+}
+
+/// The `transcript.generate` parameters Transcribe Sequence… runs with: the items of the active
+/// sequence's audio clips, named, so they can be kept and run later on the same clips.
+pub(crate) fn transcribe_params(s: &Session, p: &Value) -> Result<Value> {
     let q = s.active_sequence().ok_or(EngineError::NoSequence)?;
     let track = match p.get("track") {
         None => None,
@@ -246,12 +311,12 @@ fn transcribe(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::Other("there are no audio clips to transcribe".into()));
     }
     let mut params = json!({"items": items});
-    for k in ["language", "diarize", "maxSpeakers", "model"] {
+    for k in ["language", "diarize", "maxSpeakers", "model", "mode", "partSeconds", "wait"] {
         if let Some(v) = p.get(k) {
             params[k] = v.clone();
         }
     }
-    s.execute("transcript.generate", params)
+    Ok(params)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -328,7 +393,6 @@ pub fn simplify_sequence(proj: &filmcraft_project::Project, q: &mut Sequence, o:
                 it.link = None;
             }
         }
-        edit::remove_orphan_transitions(t);
     }
     if o.remove_text {
         q.caption_tracks.clear();
@@ -374,27 +438,8 @@ pub fn simplify_sequence(proj: &filmcraft_project::Project, q: &mut Sequence, o:
     // close gaps: spans where no track has anything
     let mut closed = Tick::ZERO;
     if o.close_gaps {
-        let mut spans: Vec<TimeRange> = q.all_tracks().flat_map(|t| t.items.iter().map(|i| i.range())).collect();
-        spans.extend(q.caption_tracks.iter().flat_map(|t| t.captions.iter().map(|c| c.range())));
-        spans.sort_by_key(|r| r.start);
-        let mut gaps: Vec<TimeRange> = Vec::new();
-        let mut cursor = Tick::ZERO;
-        for r in &spans {
-            if r.start > cursor {
-                gaps.push(TimeRange::from_bounds(cursor, r.start));
-            }
-            cursor = cursor.max(r.end());
-        }
-        for g in gaps.iter().rev() {
-            for t in q.video_tracks.iter_mut().chain(q.audio_tracks.iter_mut()) {
-                edit::shift_track_from(t, g.end(), Tick::ZERO - g.duration);
-            }
-            for t in &mut q.caption_tracks {
-                for c in t.captions.iter_mut().filter(|c| c.start >= g.end()) {
-                    c.start -= g.duration;
-                }
-            }
-            crate::sequence_tools::ripple_markers(&mut q.markers, g.end(), Tick::ZERO - g.duration);
+        for g in sequence_gaps(q, None).iter().rev() {
+            close_sequence_gap(q, *g, true);
             closed += g.duration;
         }
     }
@@ -417,6 +462,43 @@ pub fn simplify_sequence(proj: &filmcraft_project::Project, q: &mut Sequence, o:
     json!({"removedClips": removed_clips, "removedEffects": removed_effects, "movedClips": moved, "closedGaps": closed.0, "removedTracks": removed_tracks})
 }
 
+/// Spans where no track has anything (clips or captions), in time order: the gaps before, between
+/// and inside the material, never the open time after the last clip. With `within`, only the gaps
+/// that lie entirely inside it (Close Gap between In and Out).
+pub(crate) fn sequence_gaps(q: &Sequence, within: Option<TimeRange>) -> Vec<TimeRange> {
+    let mut spans: Vec<TimeRange> = q.all_tracks().flat_map(|t| t.items.iter().map(|i| i.range())).collect();
+    spans.extend(q.caption_tracks.iter().flat_map(|t| t.captions.iter().map(|c| c.range())));
+    spans.sort_by_key(|r| r.start);
+    let mut gaps: Vec<TimeRange> = Vec::new();
+    let mut cursor = Tick::ZERO;
+    for r in &spans {
+        if r.start > cursor {
+            gaps.push(TimeRange::from_bounds(cursor, r.start));
+        }
+        cursor = cursor.max(r.end());
+    }
+    if let Some(w) = within {
+        gaps.retain(|g| g.start >= w.start && g.end() <= w.end());
+    }
+    gaps
+}
+
+/// Ripple one of [`sequence_gaps`] closed: everything after it, on every track, moves left by its
+/// length (it is empty on all of them, so nothing can collide). Close later gaps first.
+pub(crate) fn close_sequence_gap(q: &mut Sequence, g: TimeRange, markers: bool) {
+    for t in q.video_tracks.iter_mut().chain(q.audio_tracks.iter_mut()) {
+        edit::shift_track_from(t, g.end(), Tick::ZERO - g.duration);
+    }
+    for t in &mut q.caption_tracks {
+        for c in t.captions.iter_mut().filter(|c| c.start >= g.end()) {
+            c.start -= g.duration;
+        }
+    }
+    if markers {
+        crate::sequence_tools::ripple_markers(&mut q.markers, g.end(), Tick::ZERO - g.duration);
+    }
+}
+
 fn simplify(s: &mut Session, p: &Value) -> Result<Value> {
     let o = SimplifyOptions::from_params(p)?;
     let seq_id = s.state.active_sequence.ok_or(EngineError::NoSequence)?;
@@ -426,6 +508,8 @@ fn simplify(s: &mut Session, p: &Value) -> Result<Value> {
         let ItemKind::Sequence(q) = &src.kind else { return Err(EngineError::NoSequence) };
         let mut q = (**q).clone();
         let report = simplify_sequence(pr, &mut q, &o);
+        // the copy's tracks, clips and markers get ids of their own (see `Project::duplicate_item`)
+        q.reassign_ids(&mut || pr.alloc_id());
         q.check().map_err(EngineError::Other)?;
         let bin = pr.root.parent_of(seq_id).filter(|b| b.0 != 0);
         let id = pr.add_item(&name, src.label, ItemKind::Sequence(std::sync::Arc::new(q)), bin);
@@ -483,15 +567,16 @@ fn show_active_only(s: &mut Session, p: &Value) -> Result<Value> {
 // ---------------------------------------------------------------------------------------------
 
 fn add_flash_cue(s: &mut Session, p: &Value) -> Result<Value> {
-    let t = s.sequence_rate().snap(time_p(s, p, "").unwrap_or(s.playhead()));
+    let t = s.sequence_rate().snap(sequence_time_p(s, p, "", "markers.addFlashCue")?.unwrap_or(s.playhead()));
     let n = s.active_sequence().map(|q| q.markers.iter().filter(|m| m.kind == MarkerKind::FlashCue).count()).unwrap_or(0) + 1;
     let name = str_p(p, "name").map(str::to_string).unwrap_or_else(|| format!("Cue Point {n}"));
     let comment = str_p(p, "comment").unwrap_or("").to_string();
-    let color = str_p(p, "color").and_then(Label::from_name).unwrap_or(Label::Green);
+    let (color, custom_color) = marker_color_p(p, "markers.addFlashCue")?.unwrap_or((Label::Green, None));
+    let author = crate::commands::marker_author_p(p, "markers.addFlashCue")?.unwrap_or_default();
     let dur = u64_p(p, "durationFrames").map(|f| s.sequence_rate().tick_of(f as i64)).unwrap_or(Tick::ZERO);
     let id = s.edit_sequence("Add Flash Cue Marker", |q, ctx, _| {
         let id = MarkerId(ctx.alloc());
-        q.markers.push(Marker { id, start: t, duration: dur, name, comment, kind: MarkerKind::FlashCue, color });
+        q.markers.push(Marker { url: String::new(), author, custom_color, id, start: t, duration: dur, name, comment, kind: MarkerKind::FlashCue, color });
         q.markers.sort_by_key(|m| m.start);
         Ok(id)
     })?;
@@ -499,5 +584,4 @@ fn add_flash_cue(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-#[path = "sequence_extras_tests.rs"]
 mod tests;

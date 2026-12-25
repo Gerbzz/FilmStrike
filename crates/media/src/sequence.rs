@@ -3,17 +3,23 @@
 //! - [`Numbered`] splits a file name around its last run of digits; [`sequence_frames`] lists the
 //!   frames from the chosen file's number up to the highest number present (gaps are `None`).
 //! - [`ImageSequenceSource`] decodes frames on demand through a [`FrameLoader`] (the host's file
-//!   access) with the still decoders (PNG, JPEG, TIFF, BMP, WebP, GIF, Targa, DPX), keeps recently used frames
-//!   in a byte-budgeted [`FrameCache`], and shows the nearest earlier frame for a missing or
-//!   undecodable one (the nearest later frame before the first).
-//! - The frame rate is the caller's (Settings ▸ Media ▸ Indeterminate Media Timebase).
+//!   access) with the still decoders (PNG, JPEG, TIFF, BMP, WebP, GIF, Targa, DPX; OpenEXR and DNG
+//!   camera raw as linear float frames), keeps recently used frames in a byte-budgeted
+//!   [`FrameCache`], and shows the nearest earlier frame for a missing or undecodable one (the
+//!   nearest later frame before the first).
+//! - An explicit rate controls playback. Otherwise, CinemaDNG's first frame supplies the rate
+//!   when tagged, with the caller's Indeterminate Media Timebase as fallback. CinemaDNG also
+//!   supplies the sequence's start timecode when tagged.
+//! - DNG frames are developed with the item's camera raw settings ([`crate::raw`]), at reduced
+//!   resolution when the request's scale allows.
 
 use std::sync::Arc;
 
 use filmcraft_frame::{AudioBuffer, VideoFrame};
 use filmcraft_time::FrameRate;
 
-use crate::{FrameCache, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result, VideoStreamInfo};
+use crate::raw::{RawInfo, RawSettings};
+use crate::{FrameCache, FrameRequest, MediaError, MediaInfo, MediaKind, MediaSource, Result, SharedSource, VideoStreamInfo};
 
 /// Reads a file's bytes (the host's file access).
 pub type FrameLoader = Arc<dyn Fn(&str) -> std::io::Result<Vec<u8>> + Send + Sync>;
@@ -44,7 +50,7 @@ impl Numbered {
         }
         let stem = &name[..ext_at];
         let end = stem.rfind(|c: char| c.is_ascii_digit())? + 1;
-        let start = stem[..end].rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
+        let start = stem[..end].trim_end_matches(|c: char| c.is_ascii_digit()).len();
         let digits = &stem[start..end];
         if digits.len() > 18 {
             return None;
@@ -97,7 +103,8 @@ impl Numbered {
 }
 
 /// The frames of the sequence `first` belongs to, from `first.number` to the highest number among
-/// `siblings` (file names in its directory): each frame's path, or `None` for a missing number.
+/// `siblings` (file names in its directory): each frame's path, or `None` for a missing number. The
+/// first frame is always `first`'s own file, whatever else in `siblings` has its number.
 pub fn sequence_frames(first: &Numbered, siblings: &[String]) -> Vec<Option<String>> {
     let mut nums: Vec<(u64, &String)> = siblings.iter().filter_map(|n| first.number_of(n).map(|k| (k, n))).filter(|(k, _)| *k >= first.number).collect();
     nums.sort();
@@ -112,10 +119,18 @@ pub fn sequence_frames(first: &Numbered, siblings: &[String]) -> Vec<Option<Stri
             frames[i] = Some(format!("{}{}", first.dir, name));
         }
     }
-    if frames[0].is_none() {
-        frames[0] = Some(first.path(first.number));
-    }
+    // the chosen file itself, not another of its number (`shot_0001.PNG` beside `shot_0001.png`)
+    frames[0] = Some(first.path(first.number));
     frames
+}
+
+/// How to choose the playback rate for numbered stills.
+#[derive(Clone, Copy)]
+pub enum ImageSequenceRate {
+    /// Use the embedded CinemaDNG rate when present, with this rate as fallback.
+    MetadataOr(FrameRate),
+    /// Apply this rate even when CinemaDNG supplies one.
+    Override(FrameRate),
 }
 
 /// Numbered stills played as a movie.
@@ -123,19 +138,42 @@ pub struct ImageSequenceSource {
     info: MediaInfo,
     frames: Vec<Option<String>>,
     loader: FrameLoader,
-    cache: FrameCache<usize>,
+    /// Developed frames by (index, reduced-resolution level; 0 unless camera raw).
+    cache: FrameCache<(usize, u8)>,
+    /// DNG frames: the raw settings they are developed with and the first frame's as-shot white.
+    raw: Option<RawInfo>,
 }
 
 impl ImageSequenceSource {
     /// `frames`: path per frame (`None`: missing). The first present frame is decoded now (size,
     /// alpha); the rest on demand.
     pub fn new(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader) -> Result<Self> {
+        Self::with_settings(name, frames, rate, loader, RawSettings::default())
+    }
+
+    /// [`Self::new`] developing DNG frames with raw `settings` (other formats ignore them).
+    pub fn with_settings(name: &str, frames: Vec<Option<String>>, rate: FrameRate, loader: FrameLoader, settings: RawSettings) -> Result<Self> {
+        Self::open(name, frames, ImageSequenceRate::MetadataOr(rate), loader, settings)
+    }
+
+    /// [`Self::new`] with a choice of whether embedded timing can set the playback rate.
+    pub fn with_rate(name: &str, frames: Vec<Option<String>>, rate: ImageSequenceRate, loader: FrameLoader) -> Result<Self> {
+        Self::open(name, frames, rate, loader, RawSettings::default())
+    }
+
+    fn open(name: &str, frames: Vec<Option<String>>, rate_policy: ImageSequenceRate, loader: FrameLoader, settings: RawSettings) -> Result<Self> {
         let first = frames.iter().flatten().next().ok_or_else(|| MediaError::Offline(format!("{name}: no frames")))?.clone();
         let bytes = loader(&first).map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound { MediaError::Offline(format!("{first}: {e}")) } else { MediaError::Io(format!("{first}: {e}")) }
         })?;
-        let img = crate::still::decode_raster(&first, &bytes)?;
-        let (w, h, has_alpha) = (img.width, img.height, img.has_alpha);
+        let (frame, has_alpha, pixel_format, timing) = decode_frame(&first, &bytes, &settings, 0)?;
+        let raw = timing.is_some().then(|| RawInfo { as_shot: crate::still::dng::as_shot(&bytes), settings });
+        let (w, h) = (frame.width, frame.height);
+        let (rate, start_timecode) = match rate_policy {
+            ImageSequenceRate::MetadataOr(fallback) => timing.as_ref().map_or((fallback, None), |info| crate::still::dng::sequence_timing(info, fallback)),
+            ImageSequenceRate::Override(rate) => (rate, timing.as_ref().and_then(|info| crate::still::dng::sequence_timecode(info, rate))),
+        };
+        let drop_frame_timecode = timing.as_ref().is_some_and(|info| crate::still::dng::sequence_drop_frame(info, rate));
         let ext = first.rsplit('.').next().unwrap_or("image").to_ascii_uppercase();
         let n = frames.len() as i64;
         let info = MediaInfo {
@@ -148,20 +186,24 @@ impl ImageSequenceSource {
                 frame_rate: rate,
                 par: (1, 1),
                 codec: format!("{ext} sequence"),
-                pixel_format: if has_alpha { "RGBA 8-bit".into() } else { "RGB 8-bit".into() },
-                color: filmcraft_color::ColorInfo::SRGB_FULL,
+                pixel_format,
+                color: frame.color,
                 has_alpha,
                 bitrate: None,
                 hdr: None,
+                color_assumed: None,
+                dolby_vision: None,
+                dolby_vision_switches: false,
             }),
             audio_streams: Vec::new(),
             container: "Image Sequence".into(),
-            start_timecode: None,
+            start_timecode,
+            drop_frame_timecode,
             file_size: None,
         };
         let cache = FrameCache::new(256 << 20);
-        cache.insert(frames.iter().position(Option::is_some).unwrap_or(0), Arc::new(VideoFrame::rgba8(w, h, img.rgba)));
-        Ok(Self { info, frames, loader, cache })
+        cache.insert((frames.iter().position(Option::is_some).unwrap_or(0), 0), Arc::new(frame));
+        Ok(Self { info, frames, loader, cache, raw })
     }
 
     pub fn frame_count(&self) -> usize {
@@ -178,15 +220,16 @@ impl ImageSequenceSource {
         self.frames.get(i).and_then(|f| f.as_deref())
     }
 
-    fn decode(&self, i: usize) -> Result<Arc<VideoFrame>> {
-        if let Some(f) = self.cache.get(&i) {
+    fn decode(&self, i: usize, level: u8) -> Result<Arc<VideoFrame>> {
+        let level = if self.raw.is_some() { level } else { 0 };
+        if let Some(f) = self.cache.get(&(i, level)) {
             return Ok(f);
         }
         let path = self.frames.get(i).and_then(|f| f.as_deref()).ok_or(MediaError::NoStream("video"))?;
         let bytes = (self.loader)(path).map_err(|e| MediaError::Io(format!("{path}: {e}")))?;
-        let img = crate::still::decode_raster(path, &bytes)?;
-        let f = Arc::new(VideoFrame::rgba8(img.width, img.height, img.rgba));
-        self.cache.insert(i, f.clone());
+        let settings = self.raw.map(|r| r.settings).unwrap_or_default();
+        let f = Arc::new(decode_frame(path, &bytes, &settings, level)?.0);
+        self.cache.insert((i, level), f.clone());
         Ok(f)
     }
 }
@@ -202,8 +245,9 @@ impl MediaSource for ImageSequenceSource {
         // the wanted frame, else the nearest earlier present frame, else the nearest later one
         let candidates = (0..=want).rev().chain(want + 1..n);
         let mut last_err = None;
+        let level = crate::raw::scale_level(req.scale);
         for i in candidates.filter(|&i| self.frames[i].is_some()).take(8) {
-            match self.decode(i) {
+            match self.decode(i, level) {
                 Ok(f) => return Ok(f),
                 Err(e) => last_err = Some(e),
             }
@@ -214,6 +258,38 @@ impl MediaSource for ImageSequenceSource {
     fn audio(&self, _start: i64, _frames: usize, _sample_rate: u32) -> Result<AudioBuffer> {
         Err(MediaError::NoStream("audio"))
     }
+
+    fn raw_info(&self) -> Option<RawInfo> {
+        self.raw
+    }
+
+    fn with_raw_settings(&self, settings: &RawSettings) -> Option<SharedSource> {
+        self.raw?;
+        let rate = ImageSequenceRate::Override(self.info.frame_rate());
+        let s = Self::open(&self.info.name, self.frames.clone(), rate, self.loader.clone(), *settings).ok()?;
+        Some(Arc::new(s))
+    }
+}
+
+/// Decode one frame file: OpenEXR, Radiance HDR and DNG camera raw as linear floats (DNG with its metadata, for
+/// the sequence's timing), every other format through the still decoders as RGBA8. Returns the
+/// frame, whether it has alpha, and its pixel format for the media info.
+fn decode_frame(name: &str, bytes: &[u8], settings: &RawSettings, level: u8) -> Result<(VideoFrame, bool, String, Option<filmcraft_dng::Info>)> {
+    if crate::still::exr::sniff(bytes) {
+        let d = crate::still::exr::decode(name, bytes)?;
+        return Ok((d.frame, d.has_alpha, d.pixel_format, None));
+    }
+    if crate::still::hdr::sniff(bytes) {
+        let frame = crate::still::hdr::decode(name, bytes)?;
+        return Ok((frame, false, "RGB 32-bit float (RGBE)".to_string(), None));
+    }
+    if crate::still::dng::sniff(bytes) {
+        let d = crate::still::dng::decode_with(name, bytes, settings, level)?;
+        return Ok((d.frame, false, d.pixel_format, Some(d.info)));
+    }
+    let img = crate::still::decode_raster(name, bytes)?;
+    let pixel_format = if img.has_alpha { "RGBA 8-bit" } else { "RGB 8-bit" }.to_string();
+    Ok((VideoFrame::rgba8(img.width, img.height, img.rgba), img.has_alpha, pixel_format, None))
 }
 
 #[cfg(test)]
@@ -246,6 +322,24 @@ mod tests {
     }
 
     #[test]
+    fn numbered_unicode_prefix() {
+        for prefix in ["é", "图", "🎞️", "é1a_", "1é", "e\u{301}"] {
+            let path = format!("/shots/{prefix}0001.png");
+            let numbered = Numbered::parse(&path).unwrap();
+            assert_eq!(numbered.prefix, prefix);
+            assert_eq!(numbered.number, 1);
+            assert_eq!(numbered.digits, 4);
+            assert_eq!(numbered.path(2), format!("/shots/{prefix}0002.png"));
+            assert_eq!(numbered.number_of(&format!("{prefix}0002.png")), Some(2));
+        }
+        let numbered = Numbered::parse("/shots/é0001.png").unwrap();
+        assert_eq!(numbered.number_of("e\u{301}0002.png"), None, "prefixes must match exactly");
+        for name in ["é١٠٠١.png", "图０００１.png"] {
+            assert_eq!(Numbered::parse(name), None, "frame numbers require ASCII digits");
+        }
+    }
+
+    #[test]
     fn frames_with_gaps() {
         let n = Numbered::parse("/d/s_003.png").unwrap();
         let names: Vec<String> = ["s_001.png", "s_003.png", "s_004.png", "s_007.png", "other.png", "s_005.jpg"].iter().map(|s| s.to_string()).collect();
@@ -255,6 +349,16 @@ mod tests {
         assert_eq!(f[1].as_deref(), Some("/d/s_004.png"));
         assert_eq!((f[2].as_deref(), f[3].as_deref()), (None, None));
         assert_eq!(f[4].as_deref(), Some("/d/s_007.png"));
+    }
+
+    #[test]
+    fn the_chosen_file_is_the_first_frame_whatever_else_has_its_number() {
+        let names = ["s_001.PNG", "s_001.Png", "s_001.png", "s_002.png"].map(String::from);
+        for chosen in &names[..3] {
+            let path = format!("/d/{chosen}");
+            let f = sequence_frames(&Numbered::parse(&path).unwrap(), &names);
+            assert_eq!(f, [Some(path), Some("/d/s_002.png".to_string())]);
+        }
     }
 
     fn png(w: u32, h: u32, v: u8) -> Vec<u8> {

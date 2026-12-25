@@ -1,32 +1,87 @@
 //! Oracle-backed tests (skipped when ffmpeg is unavailable).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use filmcraft_media::FrameRequest;
+use filmcraft_media::reader::{ByteReader, MemReader};
 use filmcraft_time::{TICKS_PER_SECOND, Tick};
 
-fn ffmpeg() -> Option<&'static str> {
+pub(crate) fn ffmpeg() -> Option<&'static str> {
     ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].into_iter().find(|p| std::path::Path::new(p).exists())
 }
 
+/// The crate's fixture folder, which its integration tests share. `None` without ffmpeg: every
+/// test that uses it needs ffmpeg to finish, so one that can't run skips before the folder is
+/// created.
+fn dir() -> Option<PathBuf> {
+    ffmpeg()?;
+    Some(filmcraft_testkit::fixtures_dir("codecs"))
+}
+
 fn fixture(name: &str, args: &[&str]) -> Option<Arc<[u8]>> {
-    let ff = ffmpeg().or_else(|| {
-        eprintln!("ffmpeg not found; skipping");
-        None
-    })?;
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/codecs");
-    std::fs::create_dir_all(&dir).ok()?;
-    let out = dir.join(name);
-    if !out.exists() {
-        let st = Command::new(ff).args(["-y", "-v", "error"]).args(args).arg(&out).status().ok()?;
-        if !st.success() {
-            eprintln!("fixture {name} failed; skipping");
-            return None;
-        }
-    }
-    Some(std::fs::read(out).ok()?.into())
+    Some(std::fs::read(fixture_path(name, args)?).ok()?.into())
+}
+
+/// Arguments ffmpeg opens its output for and then fails on: H.263 has no 100x100 picture size.
+const FAILING_FIXTURE: [&str; 6] = ["-f", "lavfi", "-i", "testsrc=s=100x100:d=1", "-c:v", "h263"];
+
+/// A test that reads a fixture while another test's ffmpeg is still making it finds no file or the
+/// whole file, never part of one.
+#[test]
+fn a_fixture_is_never_seen_half_made() {
+    let Some(dir) = dir() else { return };
+    let name = format!("half_made_probe_{}.wav", std::process::id());
+    let out = dir.join(&name);
+    let _ = std::fs::remove_file(&out);
+    let making = AtomicBool::new(true);
+    let (made, seen) = std::thread::scope(|s| {
+        let watcher = s.spawn(|| {
+            let mut seen = Vec::new();
+            while making.load(Ordering::Acquire) {
+                if let Ok(m) = std::fs::metadata(&out) {
+                    seen.push(m.len());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            seen
+        });
+        // `-re` paces the encode at real time, so the file stays half-made long enough to be seen.
+        let made = fixture(&name, &["-re", "-f", "lavfi", "-i", "sine=sample_rate=48000:d=1", "-c:a", "pcm_s16le"]);
+        making.store(false, Ordering::Release);
+        (made, watcher.join().expect("watcher"))
+    });
+    let _ = std::fs::remove_file(&out);
+    let Some(made) = made else { return };
+    let mut partial: Vec<u64> = seen.into_iter().filter(|&len| len != made.len() as u64).collect();
+    partial.dedup();
+    assert!(partial.is_empty(), "the fixture was seen at {partial:?} bytes before it was whole ({} bytes)", made.len());
+}
+
+/// When ffmpeg fails the test skips, and nothing is left for a later run to take for the fixture.
+#[test]
+fn a_failed_fixture_leaves_no_file() {
+    let Some(dir) = dir() else { return };
+    let stem = format!("failed_probe_{}", std::process::id());
+    assert!(fixture(&format!("{stem}.avi"), &FAILING_FIXTURE).is_none());
+    let left: Vec<_> =
+        std::fs::read_dir(dir).expect("fixture folder").filter_map(|e| Some(e.ok()?.file_name())).filter(|n| n.to_string_lossy().starts_with(&stem)).collect();
+    assert!(left.is_empty(), "left {left:?}");
+}
+
+/// A whole fixture already in the folder is read as it is, without running ffmpeg again.
+#[test]
+fn a_whole_fixture_is_read_as_it_is() {
+    let Some(dir) = dir() else { return };
+    let name = format!("kept_probe_{}.avi", std::process::id());
+    let out = dir.join(&name);
+    std::fs::write(&out, b"made by an earlier run").expect("write");
+    // ffmpeg would fail on these, so only the file in the folder can answer.
+    let got = fixture(&name, &FAILING_FIXTURE);
+    let _ = std::fs::remove_file(&out);
+    assert_eq!(got.as_deref(), Some(&b"made by an earlier run"[..]));
 }
 
 #[test]
@@ -224,20 +279,150 @@ fn matroska_hevc_flac() {
     check_mkv("blue_hevc_flac.mkv", &["-c:v", "libx265", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p"], &["-c:a", "flac"]);
 }
 
+/// FLAC in MP4 (`fLaC` + `dfLa`): the decoder gets the STREAMINFO from `dfLa` (it was given
+/// nothing, and every FLAC track in an MP4 failed with "missing extra data").
+#[test]
+fn mp4_flac_audio() {
+    let args = ["-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:d=2", "-c:a", "flac", "-strict", "-2"];
+    let Some(b) = fixture("tone_flac.mp4", &args) else { return };
+    let src = crate::open_bytes("tone_flac.mp4", b).expect("open");
+    let a = src.audio(24_000, 4800, 48_000).expect("audio");
+    let peak = a.channels[0].iter().fold(0f32, |m, s| m.max(s.abs()));
+    assert!(peak > 0.05 && peak < 1.0, "audio peak {peak}");
+}
+
+/// #2340: uncompressed QuickTime video (`raw ` 24-bit RGB, `2vuy`, `v210`) decodes, with fl32
+/// audio, instead of being reported unreadable.
+#[test]
+fn quicktime_uncompressed_video() {
+    let src = ["-f", "lavfi", "-i", "color=c=0x3060C0:s=64x36:r=24:d=0.5", "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:d=0.5"];
+    for (name, vcodec) in [
+        ("raw_rgb24.mov", ["-c:v", "rawvideo", "-pix_fmt", "rgb24"]),
+        ("raw_2vuy.mov", ["-c:v", "rawvideo", "-pix_fmt", "uyvy422"]),
+        ("raw_v210.mov", ["-c:v", "v210", "-pix_fmt", "yuv422p10le"]),
+    ] {
+        let args: Vec<&str> = src.iter().copied().chain(vcodec).chain(["-c:a", "pcm_f32be", "-shortest"]).collect();
+        let Some(b) = fixture(name, &args) else { return };
+        let src = crate::open_bytes(name, b).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let f = src.video_frame(FrameRequest { time: Tick(TICKS_PER_SECOND / 4), scale: 1.0 }).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!((f.width, f.height), (64, 36), "{name}");
+        assert!(src.info().video.as_ref().is_some_and(|v| v.codec.starts_with("Uncompressed")), "{name}: {:?}", src.info().video);
+        let rgba = f.to_rgba8();
+        let px = &rgba[(18 * 64 + 32) * 4..][..3];
+        for (got, want) in px.iter().zip([0x30u8, 0x60, 0xc0]) {
+            assert!((*got as i32 - want as i32).abs() <= 6, "{name}: {px:?}");
+        }
+        let a = src.audio(12_000, 4800, 48_000).expect("fl32 audio");
+        let peak = a.channels[0].iter().fold(0f32, |m, s| m.max(s.abs()));
+        assert!(peak > 0.05 && peak < 1.0, "{name}: audio peak {peak}");
+    }
+}
+
+/// DTS has no decoder: the stream says so in the media info instead of looking like a normal,
+/// silent track (#1422); decodable codecs keep their plain label.
+#[test]
+fn matroska_undecodable_audio_is_labelled_unsupported() {
+    let tone = ["-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:d=1", "-ac", "2"];
+    for (name, codec, want) in [("tone_dts.mkv", "dca", "DTS (unsupported)"), ("tone_aac.mkv", "aac", "AAC")] {
+        let args: Vec<&str> = tone.iter().copied().chain(["-c:a", codec, "-strict", "-2"]).collect();
+        let Some(b) = fixture(name, &args) else { return };
+        let src = crate::open_bytes(name, b).expect("open");
+        assert_eq!(src.info().audio_streams.first().map(|a| a.codec.as_str()), Some(want), "{name}");
+    }
+}
+
 #[test]
 fn matroska_prores_pcm() {
     check_mkv("blue_prores_pcm.mkv", &["-c:v", "prores_ks", "-profile:v", "2"], &["-c:a", "pcm_s16le"]);
 }
 
+/// `bytes` with its first `DefaultDuration` element (0x23E383) overwritten by an EBML Void of the
+/// same length, as a muxer that leaves the optional element out would write the track.
+fn without_default_duration(bytes: &[u8]) -> Vec<u8> {
+    let mut out = bytes.to_vec();
+    let at = out.windows(3).position(|w| w == [0x23, 0xE3, 0x83]).expect("DefaultDuration");
+    // ffmpeg writes a one-byte size (0x80 | n)
+    let total = 4 + (out[at + 3] & 0x7F) as usize;
+    out[at] = 0xEC;
+    out[at + 1] = 0x80 | (total - 2) as u8;
+    out[at + 2..at + total].fill(0);
+    out
+}
+
+#[test]
+fn matroska_reordered_video_without_default_duration_keeps_its_rate() {
+    // blocks are in decode order, so B-frames put file neighbours 2–3 frames apart (#923)
+    for (bf, name) in [(0, "rate25_bf0.mkv"), (1, "rate25_bf1.mkv"), (2, "rate25_bf2.mkv")] {
+        let params = format!("bframes={bf}:b-adapt=0:b-pyramid=0:keyint=250:scenecut=0");
+        let args =
+            ["-f", "lavfi", "-i", "testsrc2=size=64x48:rate=25", "-frames:v", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params", &params, "-an"];
+        let Some(control) = fixture(name, &args) else { return };
+        let stripped = without_default_duration(&control);
+        for (label, bytes) in [("with DefaultDuration", control.to_vec()), ("without", stripped)] {
+            let src = crate::open_bytes(name, bytes.into()).expect("open");
+            let rate = src.info().video.as_ref().expect("video").frame_rate;
+            assert_eq!((rate.num, rate.den), (25, 1), "{bf} B-frames, {label}");
+            assert_eq!(src.info().duration, Tick::from_rational(1, 1, 1), "{bf} B-frames, {label}");
+        }
+    }
+}
+
 /// Path of a fixture under `target/fixtures/codecs/`, generated with ffmpeg when missing
 /// (`None` when ffmpeg or the encoder is unavailable).
-fn fixture_path(name: &str, args: &[&str]) -> Option<PathBuf> {
-    fixture(name, args)?;
-    Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/codecs").join(name))
+pub(crate) fn fixture_path(name: &str, args: &[&str]) -> Option<PathBuf> {
+    let Some(ff) = ffmpeg() else {
+        eprintln!("ffmpeg not found; skipping");
+        return None;
+    };
+    // Tests in other processes may want the same fixture at once, so ffmpeg writes a file of its
+    // own that is published whole.
+    filmcraft_testkit::fixtures::generate_with_ffmpeg(Path::new(ff), &dir()?.join(name), args)
+}
+
+/// A reader that fails the first read starting at `at` with `WouldBlock`, marking it pending, and
+/// serves it afterwards: the web build's Blob reads while a chunk is being fetched. Or, made with
+/// [`FetchingOnce::failing`], with another error.
+pub(crate) struct FetchingOnce {
+    bytes: Arc<[u8]>,
+    at: u64,
+    fetched: AtomicBool,
+    error: fn() -> std::io::Error,
+}
+
+impl FetchingOnce {
+    pub(crate) fn new(bytes: Arc<[u8]>, at: u64) -> Self {
+        Self::failing(bytes, at, filmcraft_media::pending::would_block)
+    }
+
+    /// Fails the first read at `at` with what `error` makes.
+    pub(crate) fn failing(bytes: Arc<[u8]>, at: u64, error: fn() -> std::io::Error) -> Self {
+        Self { bytes, at, fetched: AtomicBool::new(false), error }
+    }
+}
+
+impl ByteReader for FetchingOnce {
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        if offset == self.at && !self.fetched.swap(true, Ordering::Relaxed) {
+            return Err((self.error)());
+        }
+        MemReader(self.bytes.clone()).read_at(offset, buf)
+    }
+}
+
+/// An MP4 of one `entry` track holding the one sample `data`.
+pub(crate) fn one_sample_mp4(entry: filmcraft_isobmff::SampleEntry, data: &[u8]) -> Arc<[u8]> {
+    use filmcraft_isobmff::{Brand, Mp4Writer, TrackConfig, WriteSample, WriterOptions};
+    let mut mux = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mp4)).expect("writer");
+    let t = mux.add_track(TrackConfig::new(entry, 30)).expect("track");
+    mux.write_sample(t, WriteSample { data, duration: 1, composition_offset: 0, is_sync: true }).expect("sample");
+    mux.finish().expect("finish").into_inner().into()
 }
 
 /// ffmpeg's decode of `src` as raw planar video (the oracle).
-fn reference_yuv(src: &std::path::Path, pix_fmt: &str) -> Option<Vec<u8>> {
+pub(crate) fn reference_yuv(src: &std::path::Path, pix_fmt: &str) -> Option<Vec<u8>> {
     let name = format!("{}.{pix_fmt}.yuv", src.file_name()?.to_str()?);
     let path = src.to_str()?;
     let b = fixture(&name, &["-i", path, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", pix_fmt])?;
@@ -245,7 +430,7 @@ fn reference_yuv(src: &std::path::Path, pix_fmt: &str) -> Option<Vec<u8>> {
 }
 
 /// Planes of a decoded YUV frame as little-endian bytes (ffmpeg rawvideo layout).
-fn yuv_bytes(f: &filmcraft_frame::VideoFrame) -> Vec<u8> {
+pub(crate) fn yuv_bytes(f: &filmcraft_frame::VideoFrame) -> Vec<u8> {
     match &f.data {
         filmcraft_frame::PixelData::Yuv8 { planes, .. } => planes.iter().flat_map(|p| p.iter().copied()).collect(),
         filmcraft_frame::PixelData::Yuv16 { planes, .. } => planes.iter().flat_map(|p| p.iter().flat_map(|s| s.to_le_bytes())).collect(),
@@ -256,7 +441,7 @@ fn yuv_bytes(f: &filmcraft_frame::VideoFrame) -> Vec<u8> {
 /// Random access into a VP9 file: frames requested out of order (seeks back and forth across key
 /// frames, then sequential playback) are sample-exact against ffmpeg's decode.
 fn check_vp9_seeks(name: &str, container: &str, pix_fmt: &str, extra: &[&str], frames: usize) {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/codecs");
+    let Some(dir) = dir() else { return };
     let log = dir.join(format!("{name}.passlog")).to_string_lossy().into_owned();
     let mut args = vec!["-f", "lavfi", "-i", "testsrc2=s=352x288:r=25,noise=alls=8:allf=t", "-frames:v"];
     let n = frames.to_string();
@@ -449,6 +634,119 @@ fn vp9_webm_alpha_layer_matches_libvpx() {
     }
 }
 
+/// #432: VP8 in WebM with hidden altref frames (vpxenc, two-pass with ARNR: 11 of its 161
+/// frames are not shown). Frames requested out of order (seeks back and forth, then sequential
+/// playback across the hidden frames) are sample-exact against libvpx's decode, and the stream's
+/// colour is BT.601 (RFC 6386 9.2). Skipped without ffmpeg or vpxenc.
+#[test]
+fn vp8_webm_random_access_matches_libvpx() {
+    let frames = 150usize;
+    let Some(dir) = dir() else { return };
+    let path = dir.join("vp8_hidden_altref.webm");
+    if !path.exists() {
+        let Some(y4m) =
+            fixture_path("mandelbrot_352x288_150.y4m", &["-f", "lavfi", "-i", "mandelbrot=s=352x288:r=25", "-frames:v", "150", "-pix_fmt", "yuv420p"])
+        else {
+            return;
+        };
+        let tmp = dir.join(format!("vp8_hidden_altref.{}.webm", std::process::id()));
+        let enc = Command::new("vpxenc")
+            .args(["--codec=vp8", "--passes=2", "--auto-alt-ref=1", "--lag-in-frames=25", "--arnr-maxframes=7", "--arnr-strength=5"])
+            .args(["--target-bitrate=300", "--kf-max-dist=150", "-q", "-o"])
+            .arg(&tmp)
+            .arg(&y4m)
+            .status();
+        if !enc.is_ok_and(|s| s.success()) {
+            eprintln!("vpxenc not available; skipping");
+            return;
+        }
+        let _ = std::fs::rename(&tmp, &path);
+    }
+    let p = path.to_string_lossy().into_owned();
+    let Some(reference) =
+        fixture("vp8_hidden_altref.webm.yuv", &["-c:v", "libvpx", "-i", &p, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p"])
+    else {
+        return;
+    };
+    let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+    let src = crate::open_bytes("vp8_hidden_altref.webm", bytes).unwrap();
+    let info = src.info().clone();
+    assert_eq!(info.container, "WebM");
+    let v = info.video.as_ref().unwrap();
+    assert_eq!(v.codec, "VP8");
+    assert_eq!((v.width, v.height), (352, 288));
+    assert_eq!(v.color.matrix, filmcraft_color::Matrix::Bt601);
+    assert_eq!(reference.len(), frames * 352 * 288 * 3 / 2);
+    let frame_len = reference.len() / frames;
+    let rate = info.frame_rate();
+    let order: Vec<usize> = [147, 3, 90, 26, 24, 149, 0, 112, 61].into_iter().chain(40..frames).collect();
+    for k in order {
+        let f = src.video_frame(FrameRequest::full(rate.tick_of(k as i64))).unwrap();
+        assert_eq!((f.width, f.height), (352, 288));
+        assert_eq!(f.color.matrix, filmcraft_color::Matrix::Bt601);
+        assert!(yuv_bytes(&f) == reference[k * frame_len..(k + 1) * frame_len], "frame {k} differs from libvpx");
+    }
+}
+
+/// #432 / #402: a VP8 WebM with an alpha layer (`AlphaMode` 1, a second VP8 stream in each
+/// block's `BlockAdditional`, as browsers and GIF converters write transparent WebM) decodes
+/// with that alpha; frames requested out of order match libvpx exactly, colour and alpha.
+#[test]
+fn vp8_webm_alpha_layer_matches_libvpx() {
+    let (w, h, frames) = (176usize, 144usize, 30usize);
+    let Some(path) = fixture_path(
+        "alpha_vp8.webm",
+        &[
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=176x144:r=25,format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='mod(X*2+N*7\\,256)'",
+            "-frames:v",
+            "30",
+            "-c:v",
+            "libvpx",
+            "-pix_fmt",
+            "yuva420p",
+            "-g",
+            "10",
+            "-auto-alt-ref",
+            "0",
+            "-b:v",
+            "600k",
+        ],
+    ) else {
+        return;
+    };
+    let src_path = path.to_string_lossy().into_owned();
+    let Some(reference) =
+        fixture("alpha_vp8.webm.yuva420p.yuv", &["-c:v", "libvpx", "-i", &src_path, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuva420p"])
+    else {
+        return;
+    };
+    let (luma, chroma) = (w * h, (w / 2) * (h / 2));
+    let frame_len = luma * 2 + chroma * 2;
+    if reference.len() != frame_len * frames {
+        eprintln!("libvpx reference has {} bytes, not {}; skipping", reference.len(), frame_len * frames);
+        return;
+    }
+    let bytes: Arc<[u8]> = std::fs::read(&path).unwrap().into();
+    let src = crate::open_bytes("alpha_vp8.webm", bytes).unwrap();
+    let info = src.info().clone();
+    assert_eq!(info.container, "WebM");
+    assert!(info.video.as_ref().unwrap().has_alpha);
+    let rate = info.frame_rate();
+    let order: Vec<usize> = [29, 3, 17, 12, 0, 25, 21, 9].into_iter().chain(10..frames).collect();
+    for k in order {
+        let f = src.video_frame(FrameRequest::full(rate.tick_of(k as i64))).unwrap();
+        let r = &reference[k * frame_len..(k + 1) * frame_len];
+        let filmcraft_frame::PixelData::Yuv8 { planes, alpha, .. } = &f.data else { panic!("frame {k}: not 8-bit YUV: {}", f.format_label()) };
+        assert_eq!(planes[0].as_slice(), &r[..luma], "frame {k}: luma");
+        assert_eq!(planes[1].as_slice(), &r[luma..luma + chroma], "frame {k}: U");
+        let alpha = alpha.as_ref().unwrap_or_else(|| panic!("frame {k}: no alpha plane"));
+        assert_eq!(alpha.as_slice(), &r[luma + 2 * chroma..], "frame {k}: alpha");
+    }
+}
+
 /// Every sample flagged as sync (as in an MP4 without `stss`): the GOP cache must still start
 /// decoding at a real VP9 key frame.
 #[test]
@@ -522,7 +820,7 @@ fn mkv_vp9_rgb() {
 /// interleaved f32 at 48 kHz: the reference for our Opus path.
 fn opus_reference(name: &str) -> Option<Vec<f32>> {
     let ff = ffmpeg()?;
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/fixtures/codecs");
+    let dir = dir()?;
     let out = dir.join(format!("{name}.ref.f32"));
     let st = Command::new(ff)
         .args(["-y", "-v", "error", "-c:a", "libopus", "-i"])
@@ -646,11 +944,11 @@ fn apv_mp4_and_raw_bitstream_decode() {
     use filmcraft_isobmff::{ApvConfig, Brand, Mp4Writer, SampleEntry, TrackConfig, WriteSample, WriterOptions};
 
     let (w, h) = (64u32, 32u32);
-    let mut fr = filmcraft_apv::Frame::new(w, h, filmcraft_apv::ChromaFormat::Yuv422, 10, false);
+    let mut fr = craft_video::apv::Frame::new(w, h, craft_video::apv::ChromaFormat::Yuv422, 10, false);
     for (i, y) in fr.y.iter_mut().enumerate() {
         *y = if (i as u32 % w) < w / 2 { 850 } else { 150 };
     }
-    let mut enc = filmcraft_apv::Encoder::new(filmcraft_apv::Profile::P422_10, w, h).expect("encoder");
+    let mut enc = craft_video::apv::Encoder::new(craft_video::apv::Profile::P422_10, w, h).expect("encoder");
     let au = enc.encode_raw_au(&fr).expect("encode_raw_au");
     let apvc = ApvConfig::parse(&enc.decoder_config_record()).expect("parse apvC");
 
@@ -705,4 +1003,84 @@ fn mp4_colour_comes_from_the_sps_without_colr() {
     if let Some(s) = src("h264_sd601_no_colr.mp4", &sd) {
         assert_eq!(color(&s).primaries, Primaries::Bt601_525);
     }
+}
+
+/// The reel is the name of the timecode track the start timecode comes from, without padding.
+/// A file without one, or with an empty name, has none, a name on a later timecode track isn't
+/// used, and a damaged name is cut short.
+#[test]
+fn mov_timecode_track_names_the_reel() {
+    use filmcraft_isobmff::{AvcConfig, Brand, Mp4Writer, SampleEntry, TimecodeConfig, TrackConfig, WriteSample, WriterOptions};
+    use filmcraft_media::MediaSource;
+    // one timecode track per (name, start frame), in file order
+    let mov = |tracks: &[(Option<&str>, u32)]| -> Arc<[u8]> {
+        let mut w = Mp4Writer::new(std::io::Cursor::new(Vec::new()), WriterOptions::new(Brand::Mov)).unwrap();
+        let entry = SampleEntry::avc(AvcConfig::new(vec![vec![0x67, 0x64, 0, 0x1F]], vec![vec![0x68]], 4), 64, 64);
+        let v = w.add_track(TrackConfig::new(entry, 25)).unwrap();
+        for (name, start) in tracks {
+            let tc = TimecodeConfig { timescale: 25, frame_duration: 1, frames_per_second: 25, name: name.map(str::to_string), ..Default::default() };
+            w.add_timecode_track(v, tc, *start).unwrap();
+        }
+        for i in 0..5u8 {
+            w.write_sample(v, WriteSample { data: &[0, 0, 0, 1, 0x65, i], duration: 1, composition_offset: 0, is_sync: i == 0 }).unwrap();
+        }
+        w.finish().unwrap().into_inner().into()
+    };
+    let long = "R".repeat(1000);
+    let cut = "R".repeat(255);
+    let accents = "é".repeat(300);
+    let accents_cut = "é".repeat(255);
+    let cases: [(&[(Option<&str>, u32)], Option<&str>); 9] = [
+        (&[(Some("A001"), 1_306_050)], Some("A001")),
+        (&[(Some("  B002\0\0"), 1_306_050)], Some("B002")),
+        (&[(Some("A\tB\r\nC"), 1_306_050)], Some("A B C")),
+        (&[(Some("  \0\0"), 1_306_050)], None),
+        (&[(Some(&accents), 1_306_050)], Some(&accents_cut)),
+        (&[(Some(""), 1_306_050)], None),
+        (&[(None, 1_306_050)], None),
+        (&[(None, 1_306_050), (Some("B002"), 90_000)], None),
+        (&[(Some(&long), 1_306_050)], Some(&cut)),
+    ];
+    for (tracks, want) in cases {
+        let src = crate::Mp4Source::open("clip.mov", mov(tracks)).unwrap();
+        let first = tracks.first().map(|t| t.0.map(|n| n.chars().take(12).collect::<String>()));
+        assert_eq!(src.info().start_timecode, Some(1_306_050), "{first:?}");
+        assert_eq!(src.reel().as_deref(), want, "{first:?}");
+    }
+}
+
+#[test]
+fn a_decoder_registered_with_a_tolerance_plays_and_is_skipped_for_exact_pictures() {
+    use filmcraft_isobmff::SampleEntry;
+    struct StandIn(Box<dyn crate::VideoDecoder>);
+    impl crate::VideoDecoder for StandIn {
+        fn decode(&mut self, sample: &[u8], pts: i64) -> crate::Result<Vec<crate::DecodedFrame>> {
+            self.0.decode(sample, pts)
+        }
+        fn flush(&mut self) -> Vec<crate::DecodedFrame> {
+            self.0.flush()
+        }
+        fn reset(&mut self) {
+            self.0.reset();
+        }
+        fn name(&self) -> &str {
+            "stand-in"
+        }
+    }
+    // The registry is the process's: the stand-in takes only this picture size, which no other
+    // test of the crate decodes.
+    fn stand_in(e: &SampleEntry) -> Option<crate::Result<Box<dyn crate::VideoDecoder>>> {
+        let ours = e.video.as_ref().is_some_and(|v| (v.width, v.height) == (46, 22));
+        ours.then(|| crate::software_video_decoder(e).map(|d| Box::new(StandIn(d)) as Box<dyn crate::VideoDecoder>))
+    }
+    let entry = SampleEntry::jpeg(46, 22);
+    let ours = crate::software_video_decoder(&entry).unwrap();
+    crate::register_video_decoder_with_tolerance(stand_in);
+    assert!(crate::video_decoder_registered(stand_in));
+    let played = crate::make_video_decoder(&entry).unwrap();
+    assert!(played.tolerance() && played.name() == "stand-in");
+    let exact = crate::exact_video_decoder(&entry).unwrap();
+    assert!(!exact.tolerance() && exact.name() == ours.name());
+    // a decoder registered the ordinary way is exact, and so is every other picture size here
+    assert!(!crate::make_video_decoder(&SampleEntry::jpeg(48, 22)).unwrap().tolerance());
 }

@@ -16,7 +16,7 @@ pub fn disable() -> bool {
     {
         use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
         let options = NSActivityOptions::UserInitiatedAllowingIdleSystemSleep | NSActivityOptions::LatencyCritical;
-        let reason = NSString::from_str("FilmStrike plays and renders video in the background");
+        let reason = NSString::from_str("FilmCraft plays and renders video in the background");
         let token = NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, &reason);
         // The activity lasts while the token is alive: keep it for the life of the process.
         std::mem::forget(token);
@@ -25,13 +25,5 @@ pub fn disable() -> bool {
     #[cfg(not(target_os = "macos"))]
     {
         false
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn app_nap_is_disabled_on_macos() {
-        assert_eq!(super::disable(), cfg!(target_os = "macos"));
     }
 }

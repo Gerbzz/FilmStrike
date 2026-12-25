@@ -1,0 +1,24 @@
+{
+  "id": "filmstrike",
+  "name": "FilmStrike",
+  "repo": "Gerbzz/FilmStrike",
+  "former_repo": "Gerbzz/ClipStrike",
+  "publisher": "PWDS",
+  "category": "video",
+  "lane": "bucket_a",
+  "upstream": "storytold/filmcraft",
+  "upstream_commit": "f34bf1353227a3108e7b9b11c1f3b1b417a82166",
+  "version": "0.21.1",
+  "stack": "rust-egui",
+  "binary_name": "filmstrike.exe",
+  "cli_binary_name": "filmcraft-cli.exe",
+  "cargo_packages": [
+    "filmcraft",
+    "filmcraft-cli"
+  ],
+  "portable_zip_pattern": "FilmStrike-windows-x64.zip",
+  "manifest_file": "build-manifest.json",
+  "appdata_dir": "%APPDATA%\\FilmStrike",
+  "open_args_contract": "positional",
+  "release_workflow": ".github/workflows/release-windows.yml"
+}

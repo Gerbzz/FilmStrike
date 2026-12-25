@@ -1,52 +1,81 @@
-//! Windows graphics instance configuration, applied before wgpu can initialize any driver.
+//! User-facing descriptions of graphics startup failures.
 
-use eframe::{NativeOptions, egui_wgpu::WgpuSetup, wgpu::Backends};
+use craft::gpu::startup::{LADDER, Mode};
+use std::path::Path;
 
-/// Restrict the wgpu instance to the primary backends (Vulkan, DirectX 12, Metal), i.e. leave
-/// OpenGL out, unless `backend_override` (normally `Backends::from_env()`, i.e. `WGPU_BACKEND`)
-/// names other backends.
-pub fn configure(options: &mut NativeOptions, backend_override: Option<Backends>) {
-    if let WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
-        // eframe's default includes GL. Creating that backend can crash inside AMD's
-        // atio6axx.dll before adapter selection or any Rust error handling runs, so the
-        // window never appears. Choosing an adapter afterwards is too late: only leaving GL
-        // out of the instance avoids it. Keep Vulkan and DX12 both: forcing DX12 alone sends
-        // shaders through FXC (which rejects fx.wgsl, silently falling back to the CPU) and
-        // leaves machines without DX12 with no backend at all.
-        create.instance_descriptor.backends = backend_override.unwrap_or(Backends::PRIMARY);
+/// The English name of a graphics mode, translated by the notice.
+pub fn label(mode: Mode) -> String {
+    match mode {
+        Mode::Default => "default graphics",
+        Mode::Dx12 => "DirectX 12 only",
+        #[cfg(all(windows, not(target_arch = "x86")))]
+        Mode::OpenGl => "OpenGL",
+        Mode::LowPower => "integrated GPU",
+        Mode::Software => "software rendering",
+    }
+    .to_string()
+}
+
+/// Describes the failed modes and how to select another one.
+pub fn failure_message(error: &str, failed: &[(Mode, String)], log: Option<&Path>) -> String {
+    failure_message_for(error, failed, log, LADDER)
+}
+
+fn failure_message_for(error: &str, failed: &[(Mode, String)], log: Option<&Path>, ladder: &[Mode]) -> String {
+    let shorten = |text: &str| -> String {
+        let text = text.trim();
+        match text.char_indices().nth(400) {
+            Some((end, _)) => format!("{}…", text.get(..end).unwrap_or(text)),
+            None => text.to_string(),
+        }
+    };
+    let mut msg = format!("FilmCraft could not start its window: {}\n", shorten(error));
+    if !failed.is_empty() {
+        msg.push_str("\nGraphics modes tried:\n");
+        for (mode, err) in failed {
+            msg.push_str(&format!("• {} (--graphics {}): {}\n", label(*mode), mode.name(), shorten(err)));
+        }
+    }
+    msg.push_str("\nUpdating the graphics driver usually fixes this.");
+    if ladder.len() > 1 {
+        let names: Vec<String> = ladder.iter().map(|m| format!("--graphics {}", m.name())).collect();
+        msg.push_str(&format!(" To choose a graphics mode yourself, start FilmCraft with {}.", names.join(", ")));
+    }
+    msg.push_str(&format!("\n\nFilmCraft {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH));
+    if let Some(log) = log {
+        msg.push_str(&format!("\nDetails are in {}", log.display()));
+    }
+    msg
+}
+
+/// Use an interop-capable Vulkan device when the Linux NVDEC preview is enabled.
+/// Preserve the normal graphics setup if the selected adapter cannot share frames.
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+pub fn enable_nvdec_vulkan(options: &mut eframe::NativeOptions) {
+    use eframe::egui_wgpu::{WgpuSetup, wgpu};
+
+    if std::env::var_os("FILMCRAFT_NVDEC_VULKAN").as_deref() != Some(std::ffi::OsStr::new("1")) || std::env::var_os("FILMCRAFT_CPU_COMPOSITE").is_some() {
+        return;
+    }
+    let setup = &options.wgpu_options.wgpu_setup;
+    let WgpuSetup::CreateNew(create) = setup else { return };
+    if !create.instance_descriptor.backends.contains(wgpu::Backends::VULKAN) {
+        return;
+    }
+    let instance = pollster::block_on(setup.new_instance());
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    for adapter in adapters.into_iter().filter(|a| a.get_info().vendor == 0x10de) {
+        let desc = (create.device_descriptor)(&adapter);
+        match filmcraft_platform::nvdec::vulkan::open_device(&adapter, &desc) {
+            Ok(Some((device, queue))) => {
+                options.wgpu_options.wgpu_setup = eframe::egui_wgpu::WgpuSetupExisting { instance, adapter, device, queue }.into();
+                return;
+            }
+            Ok(None) => {}
+            Err(err) => log::warn!("NVDEC Vulkan device unavailable: {err}"),
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn configured_backends(backend_override: Option<Backends>) -> Backends {
-        let mut options = NativeOptions::default();
-        configure(&mut options, backend_override);
-        let WgpuSetup::CreateNew(create) = options.wgpu_options.wgpu_setup else {
-            panic!("default native options must create a wgpu instance");
-        };
-        create.instance_descriptor.backends
-    }
-
-    #[test]
-    fn windows_default_leaves_out_gl() {
-        // eframe's own default (PRIMARY | GL) would initialize OpenGL as well.
-        let WgpuSetup::CreateNew(eframe_default) = NativeOptions::default().wgpu_options.wgpu_setup else {
-            panic!("default native options must create a wgpu instance");
-        };
-        assert!(eframe_default.instance_descriptor.backends.contains(Backends::GL));
-        let configured = configured_backends(None);
-        assert_eq!(configured, Backends::PRIMARY);
-        assert!(!configured.contains(Backends::GL));
-        assert!(configured.contains(Backends::DX12) && configured.contains(Backends::VULKAN));
-    }
-
-    #[test]
-    fn explicit_backend_override_is_preserved() {
-        for backends in [Backends::VULKAN, Backends::GL, Backends::DX12, Backends::VULKAN | Backends::DX12, Backends::empty()] {
-            assert_eq!(configured_backends(Some(backends)), backends);
-        }
-    }
-}
+mod tests;

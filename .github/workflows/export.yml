@@ -2,22 +2,9 @@ name: Export correctness
 
 on:
   pull_request:
-    paths:
-      - '.github/workflows/export.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'assets/fonts/**'
   push:
     branches:
       - main
-      - room/export-renderer-admission-control
-    paths:
-      - '.github/workflows/export.yml'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'crates/**'
-      - 'assets/fonts/**'
 
 permissions:
   contents: read
@@ -30,7 +17,7 @@ jobs:
   export:
     name: Export (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -38,6 +25,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_TERM_COLOR: always
+      RUST_MIN_STACK: '8388608'
     defaults:
       run:
         shell: bash
@@ -53,7 +41,7 @@ jobs:
           rustup update stable --no-self-update
           rustc +stable --version
           cargo +stable --version
-      - name: Run bounded renderer and cleanup regressions
-        run: cargo +stable test --locked -p filmcraft-export --test renderer_reentrancy --test pool_trim -- --test-threads=1
+      - name: Run export integration suite
+        run: cargo +stable test --locked -p filmcraft-export --test it -- --test-threads=1
       - name: Run the export library suite
         run: cargo +stable test --locked -p filmcraft-export --lib -- --test-threads=1

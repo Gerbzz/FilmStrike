@@ -135,7 +135,24 @@ const ALLOWED_LAYER_KEYS = new Set(['effect', 'enabled', 'params', 'masks', 'pos
 const ALLOWED_GRAPHIC_KEYS = new Set(['roll', 'intro', 'outro', 'designIn', 'designDuration', 'template']);
 const ALLOWED_CONTROL_KEYS = new Set(['id', 'name', 'kind', 'layer', 'param', 'min', 'max']);
 
-function validateTemplate(file, expectedCanvas, checkShortBand) {
+function shapeBounds(layer) {
+  const { x, y } = layer.params.position.value.Vec2;
+  const { x: w, y: h } = layer.params.size.value.Vec2;
+  return { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
+}
+
+function textYBounds(layer) {
+  const y = layer.params.position.value.Vec2.y;
+  const sz = layer.params.size.value.Float;
+  return { top: y - sz, bottom: y + sz * 0.3 };
+}
+
+function rectsOverlap(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function validateTemplate(spec) {
+  const { file, canvas: expectedCanvas, controls: expectedControls, checkShortBand, titleSafeMargin, endScreenSlots } = spec;
   const fullPath = path.join(TEMPLATE_DIR, file);
   const raw = fs.readFileSync(fullPath);
   assert.ok(!(raw[0] === 0x50 && raw[1] === 0x4b), `${file}: must not be a ZIP/.mogrt`);
@@ -190,6 +207,9 @@ function validateTemplate(file, expectedCanvas, checkShortBand) {
       assertParamValue(variant, layer.params[pk], `${file}:layer[${i}](${layer.effect}).${pk}`);
     }
 
+    const name = layer.params.name.value.Text;
+    const isBackdrop = layer.effect === 'graphic_shape' && name === 'Backdrop';
+
     if (layer.effect === 'graphic_text') {
       assert.equal(layer.params.font.value.Text, 'Inter', `${file}: layer[${i}] must use built-in Inter font`);
       const style = layer.params.font_style.value.Text;
@@ -205,25 +225,74 @@ function validateTemplate(file, expectedCanvas, checkShortBand) {
     if (checkShortBand) {
       const y = layer.params.position.value.Vec2.y;
       if (layer.effect === 'graphic_shape') {
-        const h = layer.params.size.value.Vec2.y;
-        const top = y - h / 2;
-        const bottom = y + h / 2;
-        assert.ok(top >= 1300 && bottom <= 1500, `${file}: shape ${layer.params.name.value.Text} y=${top}..${bottom} outside 1300..1500`);
+        const { top, bottom } = shapeBounds(layer);
+        assert.ok(top >= 1300 && bottom <= 1500, `${file}: shape ${name} y=${top}..${bottom} outside 1300..1500`);
       } else {
-        const sz = layer.params.size.value.Float;
-        const top = y - sz;
-        const bottom = y + sz * 0.3;
-        assert.ok(top >= 1300 && bottom <= 1500, `${file}: text ${layer.params.name.value.Text} y=${top}..${bottom} outside 1300..1500`);
+        const { top, bottom } = textYBounds(layer);
+        assert.ok(top >= 1300 && bottom <= 1500, `${file}: text ${name} y=${top}..${bottom} outside 1300..1500`);
+      }
+      assert.ok(y >= 0 && y <= expectedCanvas[1], `${file}: ${name} center y out of bounds`);
+    }
+
+    if (titleSafeMargin && !isBackdrop) {
+      const { x: mx, y: my } = titleSafeMargin;
+      const minX = mx;
+      const maxX = expectedCanvas[0] - mx;
+      const minY = my;
+      const maxY = expectedCanvas[1] - my;
+      if (layer.effect === 'graphic_shape') {
+        const b = shapeBounds(layer);
+        assert.ok(
+          b.left >= minX && b.right <= maxX && b.top >= minY && b.bottom <= maxY,
+          `${file}: shape ${name} bounds (${b.left},${b.top})..(${b.right},${b.bottom}) outside safe area (${minX},${minY})..(${maxX},${maxY})`,
+        );
+      } else {
+        const px = layer.params.position.value.Vec2.x;
+        const { top, bottom } = textYBounds(layer);
+        assert.ok(
+          px >= minX && px <= maxX && top >= minY && bottom <= maxY,
+          `${file}: text ${name} anchor/y x=${px} y=${top}..${bottom} outside safe area (${minX},${minY})..(${maxX},${maxY})`,
+        );
+      }
+    }
+  }
+
+  if (endScreenSlots) {
+    const slotBounds = endScreenSlots.map((slotName) => {
+      const slotLayer = doc.layers.find((l) => l.effect === 'graphic_shape' && l.params.name.value.Text === slotName);
+      assert.ok(slotLayer, `${file}: missing YouTube end-screen slot shape ${slotName}`);
+      return { slotName, ...shapeBounds(slotLayer) };
+    });
+    for (const layer of doc.layers) {
+      if (layer.effect !== 'graphic_text') continue;
+      const name = layer.params.name.value.Text;
+      const px = layer.params.position.value.Vec2.x;
+      const sz = layer.params.size.value.Float;
+      const { top, bottom } = textYBounds(layer);
+      const textLen = layer.params.text.value.Text.length;
+      const estW = Math.max(sz, textLen * sz * 0.55);
+      const align = layer.params.align.value.Choice;
+      const textRect =
+        align === 1
+          ? { left: px - estW / 2, right: px + estW / 2, top, bottom }
+          : align === 2
+            ? { left: px - estW, right: px, top, bottom }
+            : { left: px, right: px + estW, top, bottom };
+      for (const slot of slotBounds) {
+        assert.ok(
+          !rectsOverlap(textRect, slot),
+          `${file}: text ${name} overlaps YouTube end-screen slot ${slot.slotName}`,
+        );
       }
     }
   }
 
   assert.ok(hasStrikeOrange, `${file}: missing #f97316 Strike orange accent bar`);
 
-  // Controls: exact 4 parameter bindings Callout, Player, Team, Throw.
-  assert.equal(doc.controls.length, 4, `${file}: expected exact 4 controls`);
+  // Controls: exact expected parameter bindings.
+  assert.equal(doc.controls.length, expectedControls.length, `${file}: expected exact ${expectedControls.length} controls`);
   const controlNames = doc.controls.map((c) => c.name);
-  assert.deepEqual(controlNames, ['Callout', 'Player', 'Team', 'Throw'], `${file}: control names`);
+  assert.deepEqual(controlNames, expectedControls, `${file}: control names`);
   const seenIds = new Set();
   const seenLayers = new Set();
   for (const c of doc.controls) {
@@ -246,5 +315,31 @@ function validateTemplate(file, expectedCanvas, checkShortBand) {
   console.log(`PASS ${file}: canvas=${expectedCanvas.join('x')}, duration=4.000s (240f@60fps), layers=${doc.layers.length}, controls=[${controlNames.join(', ')}], font=Inter-only, embeddedFonts=0`);
 }
 
-validateTemplate('dcn-lower-third.fcgt', [1920, 1080], false);
-validateTemplate('dcn-short-title.fcgt', [1080, 1920], true);
+validateTemplate({
+  file: 'dcn-lower-third.fcgt',
+  canvas: [1920, 1080],
+  controls: ['Callout', 'Player', 'Team', 'Throw'],
+  checkShortBand: false,
+  titleSafeMargin: { x: 48, y: 54 },
+});
+validateTemplate({
+  file: 'dcn-short-title.fcgt',
+  canvas: [1080, 1920],
+  controls: ['Callout', 'Player', 'Team', 'Throw'],
+  checkShortBand: true,
+});
+validateTemplate({
+  file: 'dcn-guide-intro.fcgt',
+  canvas: [1920, 1080],
+  controls: ['Map', 'Nade Type', 'Callout', 'Badge', 'Subtitle', 'Player'],
+  checkShortBand: false,
+  titleSafeMargin: { x: 96, y: 54 },
+});
+validateTemplate({
+  file: 'dcn-guide-outro.fcgt',
+  canvas: [1920, 1080],
+  controls: ['Badge', 'Headline', 'Subtitle', 'Next Nade Label', 'Subscribe Label', 'CTA'],
+  checkShortBand: false,
+  titleSafeMargin: { x: 96, y: 54 },
+  endScreenSlots: ['Next Nade Slot', 'Subscribe Slot'],
+});

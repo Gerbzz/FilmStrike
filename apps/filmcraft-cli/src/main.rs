@@ -1022,7 +1022,7 @@ mod dcn_template_tests {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/templates/daily-cs-nades").join(file).to_string_lossy().into_owned()
     }
 
-    fn apply_dcn_template(width: u32, height: u32, video_tracks: u32, track: u32, file: &str) -> (Session, ClipId) {
+    fn apply_dcn_template_with_values(width: u32, height: u32, video_tracks: u32, track: u32, file: &str, values: serde_json::Value) -> (Session, ClipId) {
         let mut s = Session::default();
         s.execute("file.newProject", json!({"name": "dcn-template-check"})).unwrap();
         s.execute(
@@ -1035,7 +1035,7 @@ mod dcn_template_tests {
                 "graphics.template.apply",
                 json!({
                     "template": dcn_template_path(file),
-                    "values": {"Callout": "CT Spawn", "Player": "KSCERATO", "Team": "FURIA", "Throw": "SMOKE"},
+                    "values": values,
                     "frame": 0,
                     "track": track,
                 }),
@@ -1050,6 +1050,17 @@ mod dcn_template_tests {
             assert_eq!(f["missing"], false, "template font must not be missing: {f}");
         }
         (s, clip)
+    }
+
+    fn apply_dcn_template(width: u32, height: u32, video_tracks: u32, track: u32, file: &str) -> (Session, ClipId) {
+        apply_dcn_template_with_values(
+            width,
+            height,
+            video_tracks,
+            track,
+            file,
+            json!({"Callout": "CT Spawn", "Player": "KSCERATO", "Team": "FURIA", "Throw": "SMOKE"}),
+        )
     }
 
     #[test]
@@ -1078,6 +1089,125 @@ mod dcn_template_tests {
         for (_, spec) in item_layer_specs(item, Tick::ZERO, (1080, 1920)) {
             let b = layer_bounds(&spec);
             assert!(b[1] >= 1300.0 && b[3] <= 1500.0, "layer `{}` bounds y={}..{} exceed 1300..1500", spec.name, b[1], b[3]);
+        }
+    }
+
+    #[test]
+    fn dcn_guide_intro_applies_on_v2_at_exact_4s() {
+        let (mut s, clip) = apply_dcn_template_with_values(
+            1920,
+            1080,
+            2,
+            1,
+            "dcn-guide-intro.fcgt",
+            json!({
+                "Map": "DE_INFERNO",
+                "Nade Type": "SMOKE",
+                "Callout": "CT Spawn",
+                "Badge": "DAILY CS NADES",
+                "Subtitle": "PRO UTILITY GUIDE",
+                "Player": "KSCERATO",
+            }),
+        );
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 1);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
+        let ctl = s.execute("graphics.template.controls", json!({"clip": clip.0})).unwrap();
+        let vals: Vec<(&str, &str)> = ctl["controls"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap())).collect();
+        assert_eq!(
+            vals,
+            [
+                ("Map", "DE_INFERNO"),
+                ("Nade Type", "SMOKE"),
+                ("Callout", "CT Spawn"),
+                ("Badge", "DAILY CS NADES"),
+                ("Subtitle", "PRO UTILITY GUIDE"),
+                ("Player", "KSCERATO"),
+            ]
+        );
+        for (_, spec) in item_layer_specs(item, Tick::ZERO, (1920, 1080)) {
+            if spec.name == "Backdrop" {
+                continue;
+            }
+            let b = layer_bounds(&spec);
+            assert!(
+                b[0] >= 96.0 && b[2] <= 1824.0 && b[1] >= 54.0 && b[3] <= 1026.0,
+                "layer `{}` bounds ({},{})..({},{}) exceed 16:9 title-safe margin",
+                spec.name,
+                b[0],
+                b[1],
+                b[2],
+                b[3]
+            );
+        }
+    }
+
+    #[test]
+    fn dcn_guide_outro_applies_on_v2_with_end_screen_safe_zones() {
+        let (mut s, clip) = apply_dcn_template_with_values(
+            1920,
+            1080,
+            2,
+            1,
+            "dcn-guide-outro.fcgt",
+            json!({
+                "Badge": "DAILY CS NADES",
+                "Headline": "More Pro Utility On DailyCSNades",
+                "Subtitle": "Explore every lineup online",
+                "Next Nade Label": "NEXT NADE",
+                "Subscribe Label": "SUBSCRIBE",
+                "CTA": "LIKE  •  SUBSCRIBE  •  SHARE",
+            }),
+        );
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 1);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
+        let ctl = s.execute("graphics.template.controls", json!({"clip": clip.0})).unwrap();
+        let vals: Vec<(&str, &str)> = ctl["controls"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap())).collect();
+        assert_eq!(
+            vals,
+            [
+                ("Badge", "DAILY CS NADES"),
+                ("Headline", "More Pro Utility On DailyCSNades"),
+                ("Subtitle", "Explore every lineup online"),
+                ("Next Nade Label", "NEXT NADE"),
+                ("Subscribe Label", "SUBSCRIBE"),
+                ("CTA", "LIKE  •  SUBSCRIBE  •  SHARE"),
+            ]
+        );
+        let specs = item_layer_specs(item, Tick::ZERO, (1920, 1080));
+        let slots: Vec<(String, [f64; 4])> = specs
+            .iter()
+            .filter(|(_, sp)| sp.name == "Next Nade Slot" || sp.name == "Subscribe Slot")
+            .map(|(_, sp)| (sp.name.clone(), layer_bounds(sp)))
+            .collect();
+        assert_eq!(slots.len(), 2);
+        for (_, spec) in &specs {
+            if spec.name == "Backdrop" {
+                continue;
+            }
+            let b = layer_bounds(spec);
+            assert!(
+                b[0] >= 96.0 && b[2] <= 1824.0 && b[1] >= 54.0 && b[3] <= 1026.0,
+                "layer `{}` bounds ({},{})..({},{}) exceed 16:9 title-safe margin",
+                spec.name,
+                b[0],
+                b[1],
+                b[2],
+                b[3]
+            );
+            if matches!(spec.content, filmcraft_project::graphic::LayerContent::Text(_)) {
+                for (slot_name, slot_b) in &slots {
+                    let overlaps = b[0] < slot_b[2] && b[2] > slot_b[0] && b[1] < slot_b[3] && b[3] > slot_b[1];
+                    assert!(!overlaps, "text `{}` overlaps YouTube end-screen slot `{slot_name}`", spec.name);
+                }
+            }
         }
     }
 }

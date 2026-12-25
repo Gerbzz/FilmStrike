@@ -927,7 +927,7 @@ mod tests {
         t
     }
 
-    fn assert_dcn_common(t: &GraphicsTemplate, expected_canvas: [u32; 2]) {
+    fn assert_dcn_common(t: &GraphicsTemplate, expected_canvas: [u32; 2], expected_controls: &[&str]) {
         assert_eq!(t.format, TEMPLATE_FORMAT);
         assert_eq!(t.version, TEMPLATE_VERSION);
         assert_eq!(t.canvas, expected_canvas);
@@ -962,20 +962,54 @@ mod tests {
         }
         assert!(has_strike_orange, "expected #f97316 Strike orange accent bar");
         let names: Vec<&str> = t.controls.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, ["Callout", "Player", "Team", "Throw"]);
+        assert_eq!(names, expected_controls);
         for c in &t.controls {
             assert_eq!(c.kind, ControlKind::Text);
             assert_eq!(c.param, "text");
         }
     }
 
+    fn assert_title_safe(t: &GraphicsTemplate, canvas: (u32, u32), margin_x: f64, margin_y: f64) {
+        let (max_x, max_y) = (canvas.0 as f64 - margin_x, canvas.1 as f64 - margin_y);
+        for l in &t.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, canvas).unwrap();
+            if matches!(spec.content, graphic::LayerContent::Shape(_)) && spec.name == "Backdrop" {
+                continue;
+            }
+            match spec.content {
+                graphic::LayerContent::Shape(sh) => {
+                    let left = spec.transform.position.x - sh.size.0 as f64 / 2.0;
+                    let right = spec.transform.position.x + sh.size.0 as f64 / 2.0;
+                    let top = spec.transform.position.y - sh.size.1 as f64 / 2.0;
+                    let bottom = spec.transform.position.y + sh.size.1 as f64 / 2.0;
+                    assert!(
+                        left >= margin_x && right <= max_x && top >= margin_y && bottom <= max_y,
+                        "shape `{}` outside safe area: ({left},{top})..({right},{bottom})",
+                        spec.name
+                    );
+                }
+                graphic::LayerContent::Text(tp) => {
+                    let x = spec.transform.position.x;
+                    let top = spec.transform.position.y - tp.size as f64;
+                    let bottom = spec.transform.position.y + tp.size as f64 * 0.3;
+                    assert!(
+                        x >= margin_x && x <= max_x && top >= margin_y && bottom <= max_y,
+                        "text `{}` outside safe area: x={x} y={top}..{bottom}",
+                        spec.name
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn daily_cs_nades_templates_conform_to_schema_and_constraints() {
         let lower = load_dcn_template("dcn-lower-third.fcgt");
-        assert_dcn_common(&lower, [1920, 1080]);
+        assert_dcn_common(&lower, [1920, 1080], &["Callout", "Player", "Team", "Throw"]);
+        assert_title_safe(&lower, (1920, 1080), 48.0, 54.0);
 
         let short = load_dcn_template("dcn-short-title.fcgt");
-        assert_dcn_common(&short, [1080, 1920]);
+        assert_dcn_common(&short, [1080, 1920], &["Callout", "Player", "Team", "Throw"]);
         for l in &short.layers {
             let spec = graphic::eval_layer(l, Tick::ZERO, (1080, 1920)).unwrap();
             match spec.content {
@@ -988,6 +1022,50 @@ mod tests {
                     let top = spec.transform.position.y - tp.size as f64;
                     let bottom = spec.transform.position.y + tp.size as f64 * 0.3;
                     assert!(top >= 1300.0 && bottom <= 1500.0, "text `{}` outside y=1300..1500: {top}..{bottom}", spec.name);
+                }
+            }
+        }
+
+        let intro = load_dcn_template("dcn-guide-intro.fcgt");
+        assert_dcn_common(&intro, [1920, 1080], &["Map", "Nade Type", "Callout", "Badge", "Subtitle", "Player"]);
+        assert_title_safe(&intro, (1920, 1080), 96.0, 54.0);
+
+        let outro = load_dcn_template("dcn-guide-outro.fcgt");
+        assert_dcn_common(&outro, [1920, 1080], &["Badge", "Headline", "Subtitle", "Next Nade Label", "Subscribe Label", "CTA"]);
+        assert_title_safe(&outro, (1920, 1080), 96.0, 54.0);
+        let slots: Vec<(String, [f64; 4])> = outro
+            .layers
+            .iter()
+            .filter_map(|l| {
+                let spec = graphic::eval_layer(l, Tick::ZERO, (1920, 1080))?;
+                match spec.content {
+                    graphic::LayerContent::Shape(sh) if spec.name == "Next Nade Slot" || spec.name == "Subscribe Slot" => {
+                        let hw = sh.size.0 as f64 / 2.0;
+                        let hh = sh.size.1 as f64 / 2.0;
+                        Some((
+                            spec.name,
+                            [spec.transform.position.x - hw, spec.transform.position.y - hh, spec.transform.position.x + hw, spec.transform.position.y + hh],
+                        ))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        assert_eq!(slots.len(), 2, "expected Next Nade Slot and Subscribe Slot");
+        for l in &outro.layers {
+            let spec = graphic::eval_layer(l, Tick::ZERO, (1920, 1080)).unwrap();
+            if let graphic::LayerContent::Text(tp) = spec.content {
+                let est_w = (tp.text.chars().count() as f64 * tp.size as f64 * 0.55).max(tp.size as f64);
+                let (x0, x1) = match tp.align {
+                    1 => (spec.transform.position.x - est_w / 2.0, spec.transform.position.x + est_w / 2.0),
+                    2 => (spec.transform.position.x - est_w, spec.transform.position.x),
+                    _ => (spec.transform.position.x, spec.transform.position.x + est_w),
+                };
+                let y0 = spec.transform.position.y - tp.size as f64;
+                let y1 = spec.transform.position.y + tp.size as f64 * 0.3;
+                for (slot_name, s) in &slots {
+                    let overlaps = x0 < s[2] && x1 > s[0] && y0 < s[3] && y1 > s[1];
+                    assert!(!overlaps, "text `{}` overlaps end-screen slot `{slot_name}`", spec.name);
                 }
             }
         }

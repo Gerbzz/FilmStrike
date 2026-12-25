@@ -39,6 +39,7 @@ mod control_server;
 mod dev_icon;
 mod graphics;
 mod launch_profile;
+mod legacy;
 mod nightly_session;
 mod process_identity;
 mod profile_root;
@@ -281,6 +282,23 @@ fn main() -> eframe::Result {
         tell(&format!("filmcraft: {e}\n\n{}", args::USAGE), true);
         std::process::exit(2);
     }
+    let legacy_file = launch.files.iter().find(|path| args::is_legacy_project(path)).cloned();
+    if legacy_file.is_some() && (launch.files.len() != 1 || launch.recover == Some(true)) {
+        tell("Open one legacy .cstrike project at a time, without --recover. No files were changed.\n", true);
+        std::process::exit(2);
+    }
+    let prepared_legacy = if let Some(path) = &legacy_file {
+        match legacy::load_and_convert(std::path::Path::new(path)) {
+            Ok(session) => Some(session),
+            Err(report) => {
+                tell(&report.to_string(), true);
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
+    let prepared_legacy = Arc::new(Mutex::new(prepared_legacy));
     let data_root = launch.data_dir.clone().or_else(default_data_dir);
     let log_dir = data_root.as_ref().map(|d| d.join("Logs"));
     log::info!("{} {} ({} {})", filmcraft_ui_egui::os_window::name(), version_text(), std::env::consts::OS, std::env::consts::ARCH);
@@ -387,7 +405,8 @@ fn main() -> eframe::Result {
             graphics::enable_nvdec_vulkan(&mut options);
         }
         let app_created = Arc::new(AtomicBool::new(false));
-        let creator = app_creator(launch.clone(), graphics.clone(), Arc::clone(&app_created), session_notice.clone(), os_requests.clone());
+        let creator =
+            app_creator(launch.clone(), graphics.clone(), Arc::clone(&app_created), session_notice.clone(), os_requests.clone(), Arc::clone(&prepared_legacy));
         let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eframe::run_native(filmcraft_ui_egui::os_window::name(), options, creator)));
         let app_created = app_created.load(Ordering::Relaxed);
         let result = match run {
@@ -587,6 +606,7 @@ fn app_creator(
     created: Arc<AtomicBool>,
     session_notice: Option<SessionNotice>,
     os_requests: OsRequests,
+    prepared_legacy: Arc<Mutex<Option<Session>>>,
 ) -> eframe::AppCreator<'static> {
     let Launch { control, control_input_only, mut files, demo, project_folders, startup_flag, recover, data_dir, graphics: _ } = launch;
     Box::new(move |cc| {
@@ -630,7 +650,9 @@ fn app_creator(
                 filmcraft_platform::display_color::tag_windows_srgb();
             }),
         );
-        let mut session = if project_folders { Session::local_folder_editor() } else { Session::default() };
+        let legacy_session = prepared_legacy.lock().unwrap_or_else(|error| error.into_inner()).take();
+        let legacy_loaded = legacy_session.is_some();
+        let mut session = legacy_session.unwrap_or_else(|| if project_folders { Session::local_folder_editor() } else { Session::default() });
         if let Some(dir) = data_dir.clone().or_else(default_data_dir) {
             let mut cfg = AutosaveConfig::new(dir);
             cfg.local_offset = local_offset;
@@ -645,47 +667,54 @@ fn app_creator(
         if !control_input_only {
             files.extend(launch_files);
         }
-        let (project, media) = args::project_and_media(&files);
-        // only Open Most Recent looks for a recent project: checking one on an unreachable network
-        // share can take a while, and other launches never use the answer
-        let at_startup = session.prefs.general.at_startup.clone();
-        let recent = (project.is_none() && media.is_empty() && !startup_flag && at_startup == "openMostRecent")
-            .then(|| args::recent_project(&session.prefs.general.recent_projects, project_folders))
-            .flatten();
-        let start = args::startup(project.as_deref(), !media.is_empty(), demo, startup_flag, &at_startup, recent.as_deref());
         let mut open_error = None;
-        match &start {
-            args::Startup::Open(p) => {
-                if let Err(e) = session.execute("file.open", json!({"path": p})) {
-                    log::error!("{e}");
-                    open_error = Some(e.to_string());
+        let mut show_home = false;
+        if !legacy_loaded {
+            let (project, media) = args::project_and_media(&files);
+            // only Open Most Recent looks for a recent project: checking one on an unreachable network
+            // share can take a while, and other launches never use the answer
+            let at_startup = session.prefs.general.at_startup.clone();
+            let recent = (project.is_none() && media.is_empty() && !startup_flag && at_startup == "openMostRecent")
+                .then(|| args::recent_project(&session.prefs.general.recent_projects, project_folders))
+                .flatten();
+            let start = args::startup(project.as_deref(), !media.is_empty(), demo, startup_flag, &at_startup, recent.as_deref());
+            match &start {
+                args::Startup::Open(p) => {
+                    if let Err(e) = session.execute("file.open", json!({"path": p})) {
+                        log::error!("{e}");
+                        open_error = Some(e.to_string());
+                    }
                 }
+                args::Startup::Demo => {
+                    open_error = startup_error(session.execute("file.openDemoProject", json!({})));
+                }
+                args::Startup::Empty | args::Startup::Home => {}
             }
-            args::Startup::Demo => {
-                open_error = startup_error(session.execute("file.openDemoProject", json!({})));
+            // Home with no project open, when nothing else was asked for (a recovered project below shows instead).
+            show_home = start == args::Startup::Home;
+            // what came with a project that can't be opened isn't for another one
+            if !media.is_empty() && open_error.is_none() {
+                open_error = startup_error(session.import_startup_media(&media));
             }
-            args::Startup::Empty | args::Startup::Home => {}
-        }
-        // Home with no project open, when nothing else was asked for (a recovered project below shows instead).
-        let mut show_home = start == args::Startup::Home;
-        // what came with a project that can't be opened isn't for another one
-        if !media.is_empty() && open_error.is_none() {
-            open_error = startup_error(session.import_startup_media(&media));
-        }
-        if recover == Some(true) && !session.recovery_candidates().is_empty() {
-            let id = session.recovery_candidates()[0].id.clone();
-            let before = session.document_epoch;
-            match session.execute("file.recover", json!({"id": id})) {
-                Ok(r) => log::info!("recovered {r}"),
-                Err(e) => log::error!("recovery failed: {e}"),
-            }
-            // The recovered project shows, even when recovery installed it and then failed to confirm its new copy.
-            if session.document_epoch != before {
-                show_home = false;
+            if recover == Some(true) && !session.recovery_candidates().is_empty() {
+                let id = session.recovery_candidates()[0].id.clone();
+                let before = session.document_epoch;
+                match session.execute("file.recover", json!({"id": id})) {
+                    Ok(r) => log::info!("recovered {r}"),
+                    Err(e) => log::error!("recovery failed: {e}"),
+                }
+                // The recovered project shows, even when recovery installed it and then failed to confirm its new copy.
+                if session.document_epoch != before {
+                    show_home = false;
+                }
             }
         }
         session.memory_probe = Some(filmcraft_platform::memory::available_physical_memory);
         let mut app = FilmcraftApp::new(session, &cc.egui_ctx).with_file_panels(panels).with_os_requests(os_requests.intake);
+        if legacy_loaded {
+            app.ui.mode = filmcraft_ui_egui::state::Mode::Edit;
+            app.ui.status = "Legacy project converted in memory. Save As a new .fcproj; the original .cstrike is unchanged. Capture provenance is retained in Project Notes.".into();
+        }
         // a launch from Finder has no terminal to read it in
         if let Some(e) = open_error {
             app.status(e);

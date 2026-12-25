@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// `filmcraft --help`.
 pub const USAGE: &str = "\
-Usage: filmcraft [options] [project.fcproj | media files...]
+Usage: filmcraft [options] [project.fcproj | project.cstrike | media files...]
 
 Options:
   --control <port>   start the localhost JSON-lines control server
@@ -145,6 +145,11 @@ fn resolve_control_with(launch: &mut Launch, token_var: &str, resolve: impl Fn(C
         return Err("--control-input-only requires --control or FILMCRAFT_CONTROL_PORT".into());
     }
     Ok(())
+}
+
+/// Whether a launch file is a legacy ClipStrike `.cstrike` project.
+pub fn is_legacy_project(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("cstrike"))
 }
 
 /// Whether a launch file is a FilmCraft project. The extension's case does not matter: Windows file

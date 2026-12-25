@@ -56,7 +56,7 @@ fn footer(ui: &mut egui::Ui, wordmark: &'static [u8], wide_id: egui::Id) -> Opti
     Stack::new().fill_width().pad(Pad::Roomy).pad_edges(PadEdges::Block).show(ui, |ui, _| {
         Row::new().fill_width().align(RowAlign::Center).show(ui, |ui, _| {
             let line = Row::new().gap(gap).show(ui, |ui, _| {
-                Picture::svg("ArtCraft", wordmark).show(ui);
+                Picture::svg("FilmStrike", wordmark).show(ui);
                 Text::new(tl!("Community")).shade(Shade::Muted).show(ui);
                 for (i, (id, label, url)) in crate::links::ALL.iter().take(4).enumerate() {
                     let text = if i == 0 { tl!("Join us on Discord") } else { crate::i18n::t(label) };

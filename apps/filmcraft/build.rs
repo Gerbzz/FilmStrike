@@ -13,8 +13,7 @@ mod build_channel;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/filmcraft.ico");
-    println!("cargo:rerun-if-changed=../../assets/app-icon/filmcraft-nightly.ico");
+    println!("cargo:rerun-if-changed=../../assets/branding/ClipStrike.ico");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_REQUIRE_WINRES");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_BUILD_CHANNEL");
     println!("cargo:rerun-if-env-changed=FILMCRAFT_VERSION");
@@ -71,9 +70,9 @@ mod windows {
     pub fn embed_resources(nightly: bool, version: &str) {
         let mut res = winresource::WindowsResource::new();
         res.set_icon(super::build_channel::windows_icon_path(nightly))
-            .set("ProductName", if nightly { "FilmCraft Nightly" } else { "FilmCraft" })
-            .set("FileDescription", if nightly { "FilmCraft Nightly video editor" } else { "FilmCraft video editor" })
-            .set("LegalCopyright", "Copyright (c) the FilmCraft contributors. MIT OR Apache-2.0.")
+            .set("ProductName", if nightly { "FilmStrike Nightly" } else { "FilmStrike" })
+            .set("FileDescription", if nightly { "FilmStrike Nightly video editor" } else { "FilmStrike video editor" })
+            .set("LegalCopyright", "Copyright (c) the FilmCraft contributors and FilmStrike contributors.")
             .set("OriginalFilename", "filmcraft.exe")
             .set("InternalName", "filmcraft");
         if nightly {

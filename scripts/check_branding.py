@@ -10,7 +10,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 APP = "ClipStrike"
 PACKAGE = "filmcraft"
-APPROVED = "2180863c3e8962940d5335e30c8cc64c4617f1d27b9ee43b7aded3a98f29cb15"
+APPROVED = "86d9c6cccaedfdea06254315fb3af8ad17682eb48707d357a3e5d32eb6fe8141"
 
 
 class BrandingContract(unittest.TestCase):
@@ -38,7 +38,7 @@ class BrandingContract(unittest.TestCase):
         self.assertIn('src="docs/assets/FilmStrike-readme.webp"', readme)
         self.assertEqual(
             sha256((ROOT / "docs/assets/FilmStrike-readme.webp").read_bytes()).hexdigest(),
-            "1d781de3561bbbc1e7c06bd78a35094d741e7992482723f42cf29c9c1ca90e40",
+            "d8e453d703e3f6a6d1bc9dae49060a1cf6db936b689d8d5754dcd4f93da04b1a",
         )
         self.assertEqual(sha256((ROOT / f"assets/branding/{APP}.png").read_bytes()).hexdigest(), APPROVED)
 

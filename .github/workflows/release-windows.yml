@@ -2,6 +2,12 @@ name: Release Windows x64
 
 on:
   workflow_dispatch:
+    inputs:
+      require_signed:
+        description: "Fail the build if Azure Artifact Signing credentials are not configured"
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -20,6 +26,7 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write
+      id-token: write
     env:
       FILMCRAFT_REQUIRE_WINRES: '1'
       RUST_MIN_STACK: '8388608'
@@ -57,20 +64,10 @@ jobs:
       - name: Build FilmStrike and filmcraft-cli (release)
         run: cargo build --release --locked -p filmcraft -p filmcraft-cli
 
-      - name: Package portable ZIP and build-manifest.json
+      - name: Stage Windows release binaries and assets
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-
-          $cargoToml = Get-Content -Path 'Cargo.toml' -Raw
-          $versionMatch = [regex]::Match($cargoToml, '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
-          if (-not $versionMatch.Success) {
-            throw 'Could not extract [workspace.package].version from Cargo.toml'
-          }
-          $appVersion = $versionMatch.Groups[1].Value
-          $gitCommit = (git rev-parse HEAD).Trim()
-          $releaseTag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$appVersion" }
-          $builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
 
           $distDir = Join-Path $PWD 'dist'
           $stageDir = Join-Path $distDir 'FilmStrike'
@@ -97,6 +94,131 @@ jobs:
             }
           }
 
+      - name: Check Windows signing configuration
+        id: sign_cfg
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERT_PROFILE: ${{ vars.AZURE_CERT_PROFILE || secrets.AZURE_CERT_PROFILE }}
+          REQUIRE_SIGNED: ${{ github.event.inputs.require_signed }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $clientId = $env:AZURE_CLIENT_ID
+          $tenantId = $env:AZURE_TENANT_ID
+          $clientSecret = $env:AZURE_CLIENT_SECRET
+          $endpoint = $env:AZURE_SIGNING_ENDPOINT
+          $account = $env:AZURE_SIGNING_ACCOUNT
+          $certProfile = $env:AZURE_CERT_PROFILE
+
+          $hasCore = -not [string]::IsNullOrWhiteSpace($clientId) `
+            -and -not [string]::IsNullOrWhiteSpace($tenantId) `
+            -and -not [string]::IsNullOrWhiteSpace($endpoint) `
+            -and -not [string]::IsNullOrWhiteSpace($account) `
+            -and -not [string]::IsNullOrWhiteSpace($certProfile)
+
+          $enabled = if ($hasCore) { 'true' } else { 'false' }
+          $useOidc = if ($hasCore -and [string]::IsNullOrWhiteSpace($clientSecret)) { 'true' } else { 'false' }
+
+          "enabled=$enabled" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "use_oidc=$useOidc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "endpoint=$endpoint" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "account=$account" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "profile=$certProfile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          if ($enabled -ne 'true') {
+            if ($env:REQUIRE_SIGNED -eq 'true') {
+              throw 'Azure Artifact Signing is required (require_signed=true), but AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SIGNING_ENDPOINT, AZURE_SIGNING_ACCOUNT, or AZURE_CERT_PROFILE is missing.'
+            }
+            Write-Host '::warning::Azure Artifact Signing not configured; building unsigned release artifacts.'
+          } else {
+            $authMode = if ($useOidc -eq 'true') { 'OIDC' } else { 'Service Principal' }
+            Write-Host "Azure Artifact Signing enabled ($authMode): account=$account profile=$certProfile"
+          }
+
+      - name: Azure Login (OIDC)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign staged Windows binaries (OIDC)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ steps.sign_cfg.outputs.endpoint || vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ steps.sign_cfg.outputs.account || vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ steps.sign_cfg.outputs.profile || vars.AZURE_CERT_PROFILE || secrets.AZURE_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}/dist/FilmStrike
+          files-folder-filter: 'exe,msi'
+          files-folder-recurse: true
+          file-digest: 'SHA256'
+          timestamp-rfc3161: 'http://timestamp.acs.microsoft.com'
+          timestamp-digest: 'SHA256'
+
+      - name: Sign staged Windows binaries (Service Principal)
+        if: steps.sign_cfg.outputs.enabled == 'true' && steps.sign_cfg.outputs.use_oidc != 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ steps.sign_cfg.outputs.endpoint || vars.AZURE_SIGNING_ENDPOINT || secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ steps.sign_cfg.outputs.account || vars.AZURE_SIGNING_ACCOUNT || secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ steps.sign_cfg.outputs.profile || vars.AZURE_CERT_PROFILE || secrets.AZURE_CERT_PROFILE }}
+          files-folder: ${{ github.workspace }}/dist/FilmStrike
+          files-folder-filter: 'exe,msi'
+          files-folder-recurse: true
+          file-digest: 'SHA256'
+          timestamp-rfc3161: 'http://timestamp.acs.microsoft.com'
+          timestamp-digest: 'SHA256'
+
+      - name: Verify Authenticode signatures
+        if: steps.sign_cfg.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stageDir = Join-Path $PWD 'dist\FilmStrike'
+          $files = @(Get-ChildItem -Path $stageDir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.msi' })
+          if ($files.Count -eq 0) {
+            throw "No staged .exe or .msi files found under $stageDir to verify."
+          }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature invalid for $($f.FullName): Status=$($sig.Status) StatusMessage=$($sig.StatusMessage)"
+            }
+            $subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '<unknown>' }
+            Write-Host "Verified Authenticode signature: $($f.FullName) ($subject)"
+          }
+
+      - name: Package portable ZIP and build-manifest.json
+        shell: pwsh
+        env:
+          SIGNING_ENABLED: ${{ steps.sign_cfg.outputs.enabled }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $cargoToml = Get-Content -Path 'Cargo.toml' -Raw
+          $versionMatch = [regex]::Match($cargoToml, '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"')
+          if (-not $versionMatch.Success) {
+            throw 'Could not extract [workspace.package].version from Cargo.toml'
+          }
+          $appVersion = $versionMatch.Groups[1].Value
+          $gitCommit = (git rev-parse HEAD).Trim()
+          $releaseTag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$appVersion" }
+          $builtAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+
+          $distDir = Join-Path $PWD 'dist'
+          $stageDir = Join-Path $distDir 'FilmStrike'
+          $editorDst = Join-Path $stageDir 'filmstrike.exe'
+          $cliDst = Join-Path $stageDir 'filmcraft-cli.exe'
+
           $editorSha = (Get-FileHash -Algorithm SHA256 -Path $editorDst).Hash.ToLowerInvariant()
           $cliSha = (Get-FileHash -Algorithm SHA256 -Path $cliDst).Hash.ToLowerInvariant()
           $editorSize = (Get-Item -Path $editorDst).Length
@@ -114,6 +236,7 @@ jobs:
             target      = 'x86_64-pc-windows-msvc'
             builtAt     = $builtAt
             portableZip = 'FilmStrike-windows-x64.zip'
+            signed      = ($env:SIGNING_ENABLED -eq 'true')
             binaries    = [ordered]@{
               'filmstrike.exe' = [ordered]@{
                 sha256    = $editorSha

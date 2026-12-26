@@ -1109,12 +1109,6 @@ mod dcn_template_tests {
                 "Player": "KSCERATO",
             }),
         );
-        let seq = s.active_sequence().unwrap();
-        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
-        let (_, item) = seq.find_item(clip).unwrap();
-        assert_eq!(track_idx, 1);
-        assert_eq!(item.start, Tick::ZERO);
-        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
         let ctl = s.execute("graphics.template.controls", json!({"clip": clip.0})).unwrap();
         let vals: Vec<(&str, &str)> = ctl["controls"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap())).collect();
         assert_eq!(
@@ -1128,6 +1122,12 @@ mod dcn_template_tests {
                 ("Player", "KSCERATO"),
             ]
         );
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 1);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
         for (_, spec) in item_layer_specs(item, Tick::ZERO, (1920, 1080)) {
             if spec.name == "Backdrop" {
                 continue;
@@ -1162,12 +1162,6 @@ mod dcn_template_tests {
                 "CTA": "LIKE  •  SUBSCRIBE  •  SHARE",
             }),
         );
-        let seq = s.active_sequence().unwrap();
-        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
-        let (_, item) = seq.find_item(clip).unwrap();
-        assert_eq!(track_idx, 1);
-        assert_eq!(item.start, Tick::ZERO);
-        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
         let ctl = s.execute("graphics.template.controls", json!({"clip": clip.0})).unwrap();
         let vals: Vec<(&str, &str)> = ctl["controls"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap(), c["value"].as_str().unwrap())).collect();
         assert_eq!(
@@ -1181,6 +1175,12 @@ mod dcn_template_tests {
                 ("CTA", "LIKE  •  SUBSCRIBE  •  SHARE"),
             ]
         );
+        let seq = s.active_sequence().unwrap();
+        let track_idx = seq.video_tracks.iter().position(|t| t.item(clip).is_some()).unwrap();
+        let (_, item) = seq.find_item(clip).unwrap();
+        assert_eq!(track_idx, 1);
+        assert_eq!(item.start, Tick::ZERO);
+        assert_eq!(item.duration, Tick(4 * TICKS_PER_SECOND));
         let specs = item_layer_specs(item, Tick::ZERO, (1920, 1080));
         let slots: Vec<(String, [f64; 4])> = specs
             .iter()

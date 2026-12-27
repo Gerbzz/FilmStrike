@@ -374,14 +374,24 @@ fn parse_gpu_rendering(value: &Value, cmd: &str) -> Result<GpuRendering> {
     }
 }
 
-/// The sequence an export command targets (`sequence` param, else the active one).
+/// The sequence an export command targets (`sequence` param: numeric id or exact sequence name,
+/// else the active one).
 pub fn sequence_param(s: &Session, p: &Value, cmd: &str) -> Result<ItemId> {
-    match u64_p(p, "sequence") {
-        Some(id) => {
-            let id = ItemId(id);
+    match p.get("sequence") {
+        None | Some(Value::Null) => s.state.active_sequence.ok_or(EngineError::NoSequence),
+        Some(Value::Number(n)) => {
+            let id = ItemId(crate::commands::checked_u64_p(p, "sequence").ok_or_else(|| bad(cmd, format!("invalid sequence id `{n}`")))?);
             s.project.sequence(id).map(|_| id).ok_or_else(|| bad(cmd, "no such sequence"))
         }
-        None => s.state.active_sequence.ok_or(EngineError::NoSequence),
+        Some(Value::String(name)) => {
+            let mut matches = s.project.sequences().filter(|item| item.name == *name);
+            match (matches.next(), matches.next()) {
+                (Some(item), None) => Ok(item.id),
+                (Some(_), Some(_)) => Err(bad(cmd, format!("multiple sequences named `{name}`; pass a numeric sequence id"))),
+                (None, _) => Err(bad(cmd, format!("no such sequence `{name}`"))),
+            }
+        }
+        Some(other) => Err(bad(cmd, format!("`sequence` must be a sequence id or name, got {other}"))),
     }
 }
 
@@ -1735,5 +1745,68 @@ mod stills_tests {
         assert!(!stills("shot", 1001).overlap(&stills("still0", 1)));
         // huge counts and prefixes do not overflow
         assert!(!stills("s", u64::MAX).overlap(&stills("s99999999999999999999999", 1)));
+    }
+}
+
+#[cfg(test)]
+mod sequence_param_tests {
+    use std::sync::Arc;
+
+    use filmcraft_project::SequenceSettings;
+    use serde_json::json;
+
+    use super::sequence_param;
+    use crate::Session;
+
+    #[test]
+    fn sequence_param_resolves_id_and_exact_name_and_rejects_invalid() {
+        let mut s = Session::default();
+        let mut project = (*s.project).clone();
+        let throw_id = project.new_sequence("Throw 1", SequenceSettings { width: 1920, height: 1080, ..Default::default() }, 1, 1, None);
+        let short_id = project.new_sequence("Short 9x16", SequenceSettings { width: 1080, height: 1920, ..Default::default() }, 1, 1, None);
+        s.project = Arc::new(project);
+        s.state.active_sequence = Some(short_id);
+        s.state.open_sequences = vec![short_id];
+
+        // Omitted or null falls back to the active sequence (`Short 9x16`, 1080x1920).
+        assert_eq!(sequence_param(&s, &json!({}), "export.resolve").unwrap(), short_id);
+        assert_eq!(sequence_param(&s, &json!({"sequence": null}), "export.resolve").unwrap(), short_id);
+        let active = s.execute("export.resolve", json!({})).unwrap();
+        assert_eq!((active["output"]["width"].as_u64(), active["output"]["height"].as_u64()), (Some(1080), Some(1920)));
+
+        // Numeric ItemId resolves `Throw 1` (1920x1080) even while `Short 9x16` is active.
+        assert_eq!(sequence_param(&s, &json!({"sequence": throw_id.0}), "export.resolve").unwrap(), throw_id);
+        let by_id = s.execute("export.resolve", json!({"sequence": throw_id.0})).unwrap();
+        assert_eq!((by_id["output"]["width"].as_u64(), by_id["output"]["height"].as_u64()), (Some(1920), Some(1080)));
+
+        // Exact sequence name string resolves `Throw 1` (1920x1080) even while `Short 9x16` is active.
+        assert_eq!(sequence_param(&s, &json!({"sequence": "Throw 1"}), "export.resolve").unwrap(), throw_id);
+        let by_name = s.execute("export.resolve", json!({"sequence": "Throw 1"})).unwrap();
+        assert_eq!((by_name["output"]["width"].as_u64(), by_name["output"]["height"].as_u64()), (Some(1920), Some(1080)));
+
+        // Unknown names and invalid values must return an explicit error (never fall back to active).
+        for bad in [
+            json!({"sequence": "No Such Sequence"}),
+            json!({"sequence": "throw 1"}),
+            json!({"sequence": ""}),
+            json!({"sequence": 999_999}),
+            json!({"sequence": -1}),
+            json!({"sequence": 1.5}),
+            json!({"sequence": true}),
+            json!({"sequence": []}),
+        ] {
+            assert!(sequence_param(&s, &bad, "export.resolve").is_err(), "expected error for {bad}");
+            assert!(s.execute("export.resolve", bad.clone()).is_err(), "export.resolve must reject {bad}");
+            let mut media = bad.clone();
+            media["path"] = json!("out.mp4");
+            assert!(s.execute("file.exportMedia", media).is_err(), "file.exportMedia must reject {bad}");
+        }
+
+        // Duplicate exact names fail explicitly instead of guessing; numeric id still works.
+        let mut project = (*s.project).clone();
+        let dup_id = project.new_sequence("Throw 1", SequenceSettings { width: 1280, height: 720, ..Default::default() }, 1, 1, None);
+        s.project = Arc::new(project);
+        assert!(s.execute("export.resolve", json!({"sequence": "Throw 1"})).is_err());
+        assert_eq!(sequence_param(&s, &json!({"sequence": dup_id.0}), "export.resolve").unwrap(), dup_id);
     }
 }

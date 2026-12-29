@@ -167,11 +167,11 @@ window.STRIKE_SITE_DATA = {
       category: 'Workspaces',
       color: '#22D3EE',
       preview: 'assets/filmstrike-export.png',
-      plateCaption: 'Export mode · Media File & YouTube delivery presets',
+      plateCaption: 'Export mode · Local Media File delivery & H.264/ProRes/NVENC encoders',
       meta: 'Workspace · Built-In Software & Hardware Encoders',
       summary: 'Deliver MP4, MOV, MXF, image sequences, or audio mixes with built-in Rust encoders and Windows NVENC.',
       headline: 'Render finished sequences locally with zero external codec packs.',
-      about: 'Export mode provides destination presets for Media File, YouTube, Vimeo, TikTok, Instagram, and FTP alongside direct format controls for H.264, HEVC (NVENC), ProRes, DNxHR, APV, Motion JPEG, WAV, AAC, and MP3.',
+      about: 'Export mode delivers local media files with direct format, preset, and render queue controls for H.264, HEVC (NVENC), ProRes, DNxHR, APV, Motion JPEG, WAV, AAC, and MP3.',
       features: [
         { title: 'Built-in H.264 & ProRes', text: 'Clean-room pure-Rust H.264 (8-bit and High 10 10-bit), ProRes 422, DNxHR, and APV encoding with AAC or PCM audio.' },
         { title: 'Windows NVENC fast path', text: 'Opt into NVIDIA NVENC hardware encoding for H.264, HEVC Main/Main 10 HDR, and AV1 on supported Windows GPUs.' },

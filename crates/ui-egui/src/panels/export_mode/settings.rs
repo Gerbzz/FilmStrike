@@ -112,7 +112,7 @@ fn select_enabled(
     description: impl Fn(usize) -> Option<&'static str>,
 ) -> Option<usize> {
     let reasons: Vec<_> =
-        choices.iter().map(|(choice, enabled)| (choice.clone(), (!*enabled).then_some(tl!("Not supported by FilmCraft's encoders yet")))).collect();
+        choices.iter().map(|(choice, enabled)| (choice.clone(), (!*enabled).then_some(tl!("Not supported by FilmStrike's encoders yet")))).collect();
     select_reasons(ui, label, key, selected, &reasons, description)
 }
 
@@ -125,10 +125,10 @@ fn unavailable_why(format: Format) -> Option<&'static str> {
     }
     Some(match format {
         Format::Hevc => tl!(
-            "H.265 (HEVC) needs a hardware encoder (NVENC on NVIDIA GPUs, VideoToolbox on macOS); none was found on this machine, and FilmCraft has no software H.265 encoder yet. Choose H.264 or ProRes instead."
+            "H.265 (HEVC) needs a hardware encoder (NVENC on NVIDIA GPUs, VideoToolbox on macOS); none was found on this machine, and FilmStrike has no software H.265 encoder yet. Choose H.264 or ProRes instead."
         ),
-        Format::Av1 => tl!("AV1 needs a hardware encoder; none was found on this machine, and FilmCraft has no software AV1 encoder yet."),
-        _ => tl!("Not supported by FilmCraft's encoders yet"),
+        Format::Av1 => tl!("AV1 needs a hardware encoder; none was found on this machine, and FilmStrike has no software AV1 encoder yet."),
+        _ => tl!("Not supported by FilmStrike's encoders yet"),
     })
 }
 
@@ -919,7 +919,7 @@ fn audio_section(ui: &mut egui::Ui, s: &mut ExportSettings, seq_sr: u32) {
                 (true, _) => None,
                 (false, AudioCodec::Flac) => Some(tl!("FLAC stores whole-number samples only")),
                 (false, _) if s.format.is_mxf() => Some(tl!("MXF export writes integer PCM only")),
-                (false, _) => Some(tl!("Not supported by FilmCraft's encoders yet")),
+                (false, _) => Some(tl!("Not supported by FilmStrike's encoders yet")),
             };
             let labels: Vec<(String, Option<&str>)> = SampleFormat::ALL.iter().zip(sizes).map(|(&f, l)| (l.to_string(), why(f))).collect();
             let cur = SampleFormat::ALL.iter().position(|&f| f == s.audio.sample_format()).and_then(|i| sizes.get(i).copied()).unwrap_or(sizes[0]);

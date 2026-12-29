@@ -37,6 +37,8 @@ enum Unit {
 
 enum Action {
     Command(&'static str, Value),
+    ClipCommand(&'static str, u64),
+    OpenRemixProperties,
     Edit(String, EditEvent<Value>, Value),
     Notice(String),
 }
@@ -256,6 +258,8 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                 }
                 app.session.execute(name, params).map_err(|e| e.to_string())
             }
+            Action::ClipCommand(name, clip_id) => app.session.execute(name, json!({"clip": clip_id})).map_err(|e| e.to_string()),
+            Action::OpenRemixProperties => crate::panels::remix::open(app, ui.ctx()),
             Action::Edit(key, event, value) => {
                 let mut params = json!({"key": key, "clips": clips, "value": value});
                 // essentialSound.set merges changes of one setting unless told a new step begins: a click
@@ -456,11 +460,7 @@ fn typed_body(
                     }
                 }
                 Section::Ducking => ducking(ui, actions, st, on),
-                Section::Duration => {
-                    Text::new(tl!("Remixing music to a target duration is not available yet. Trim the clip and add a crossfade instead."))
-                        .shade(Shade::Muted)
-                        .show(ui);
-                }
+                Section::Duration => duration_remix(ui, actions, items, on),
                 Section::Pan => slider(ui, actions, tl!("Pan"), "pan.value", st.pan.value, Shown::plain(-100.0..=100.0), on),
             }
         });
@@ -472,6 +472,45 @@ fn typed_body(
             } else {
                 collapsed.borrow_mut().push(state_key);
             }
+        }
+    }
+}
+
+fn duration_remix(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], enabled: bool) {
+    let Some(first) = items.first() else { return };
+    if let Some(rm) = filmcraft_render::remix::Remix::of(first) {
+        let target_s = format!("{:.2}", rm.target.seconds());
+        let actual_s = format!("{:.2}", first.duration.seconds());
+        Text::new(tlf!("Remixed: {actual} s (target {target} s)", actual = actual_s, target = target_s))
+            .shade(Shade::Muted)
+            .show(ui);
+        Row::new().gap(Gap::Tight).wrap(true).show(ui, |ui, _| {
+            if Button::new(tl!("Remix Properties…"))
+                .enabled(enabled)
+                .automation_key("essentialSound.duration.properties")
+                .show(ui)
+                .clicked()
+            {
+                actions.borrow_mut().push(Action::OpenRemixProperties);
+            }
+            if Button::new(tl!("Revert Remix"))
+                .enabled(enabled)
+                .automation_key("essentialSound.duration.revert")
+                .show(ui)
+                .clicked()
+            {
+                actions.borrow_mut().push(Action::ClipCommand("clip.remix.revert", first.id.0));
+            }
+        });
+    } else {
+        Text::new(tl!("Retime music automatically at beat boundaries.")).shade(Shade::Muted).show(ui);
+        if Button::new(tl!("Enable Remix"))
+            .enabled(enabled)
+            .automation_key("essentialSound.duration.enable")
+            .show(ui)
+            .clicked()
+        {
+            actions.borrow_mut().push(Action::ClipCommand("clip.remix.enable", first.id.0));
         }
     }
 }

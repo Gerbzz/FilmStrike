@@ -12,22 +12,27 @@ use craft::behavior::{DisplayOrder, EditEvent, IconId, ItemSource, Selection, Se
 use craft::menu::{LayoutOptions, Target as MenuTarget};
 use craft::timeline::ui::{RenderItemId, RenderQueueEvent, RenderQueueList, RenderQueueStyle};
 use craft::ui::buttons::{Button, IconButton};
-use craft::ui::contract::overlay::{Anchor, Place};
+use craft::ui::contract::overlay::{Anchor, Dismiss, FloatPlace, Outside, OverlayFit, Place, ViewportShare};
 use craft::ui::contract::{
-    Bind, BodyCx, CollectionEvent, Gap, LeastWidth, PopupKind, Props as _, RowAlign, Show as _, ShowCollection as _, ShowContainer as _, Sizing, clicked,
+    Bind, BodyCx, CollectionEvent, Gap, LeastWidth, Overlay, PopupKind, Props as _, RowAlign, Show as _, ShowCollection as _, ShowContainer as _, Sizing,
+    clicked,
 };
 use craft::ui::display::{Shade, Text};
 use craft::ui::form::{FieldDecimals, SliderField};
 use craft::ui::layout_components::{Row, Stack};
-use craft::ui::menu::search::{HelpEntry, SearchIndex, SearchWords, Synonyms};
+use craft::ui::list::{List, ListRow};
+use craft::ui::menu::search::{HelpEntry, SearchIndex, SearchWords, Synonyms, rank};
 use craft::ui::patterns::dock::{SwitcherActions, SwitcherKind, WorkspaceSwitcher};
-use craft::ui::patterns::panels::{CommandPalette, PaletteFace};
+use craft::ui::patterns::panels::CommandPalette;
 use craft::ui::popover::Popover;
-use craft::ui::runtime::commands::CommandRef;
+use craft::ui::primitives::IconSpec;
+use craft::ui::runtime::commands::{self, CommandRef, FireSource};
 use craft::ui::runtime::env::{Env, with_env};
+use craft::ui::runtime::words::CommonWords;
 use craft::ui::shell::{Title, TitleBar, TitleCentre};
-use craft::ui::style::{GlyphRole, TypeRole, Variant};
+use craft::ui::style::{GlyphRole, ModalBackdrop, TypeRole, Variant};
 use craft::ui::tabs::{Tab, TabKind, TabStrip, TextTabLook};
+use craft::ui::text::TextField;
 use filmcraft_project::mixer::{FADER_MAX_DB, FADER_MIN_DB, LANE_VOLUME, MASTER_STRIP};
 use serde_json::json;
 
@@ -439,15 +444,51 @@ thread_local! {
     static PALETTE_CACHE: RefCell<Option<PaletteCache>> = const { RefCell::new(None) };
 }
 
-/// Shows the global Command Palette dialog while `app.ui.command_palette_open` is true.
+struct PaletteRows<'a> {
+    keys: &'a [usize],
+    labels: &'a [String],
+    enabled: &'a [bool],
+}
+
+impl DisplayOrder<usize> for PaletteRows<'_> {
+    fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    fn key(&self, at: usize) -> usize {
+        self.keys[at]
+    }
+
+    fn enabled(&self, at: usize) -> bool {
+        self.enabled[at]
+    }
+
+    fn text(&self, at: usize) -> Option<std::borrow::Cow<'_, str>> {
+        Some(std::borrow::Cow::Borrowed(self.labels[at].as_str()))
+    }
+}
+
+impl ItemSource<usize> for PaletteRows<'_> {}
+
+/// Shows the global Command Palette modal while `app.ui.command_palette_open` is true.
+///
+/// Renders cleanly without floating callout popovers over the top menu bar, and separates menu
+/// paths cleanly from right-aligned keyboard shortcuts.
 pub fn show_command_palette(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     if !app.ui.command_palette_open {
         return;
     }
     let rev = app.menu_bar.revision();
     let lang = app.ui.language.clone();
+    let ctx = ui.ctx().clone();
     let env = Env::of(ui);
     let view = env.view();
+    let os = view.shell().os;
+    let kb_layout = view.keyboard_layout();
+    let path_sep = view.words::<CommonWords>().path_separator.as_str().to_owned();
+    let list_id = ui.scope_id().with("filmstrike-command-palette-rows");
+    let mut picked: Option<CommandRef> = None;
+
     PALETTE_CACHE.with(|slot| {
         let mut cache = slot.borrow_mut();
         let stale = cache.as_ref().is_none_or(|c| c.source != rev.source || c.count != rev.count || c.language != lang);
@@ -456,13 +497,195 @@ pub fn show_command_palette(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
             let index = SearchIndex::new(&view, &entries, &Synonyms::of(&view.words::<SearchWords>()));
             *cache = Some(PaletteCache { source: rev.source, count: rev.count, language: lang, entries, index });
         }
-        if let Some(c) = cache.as_ref() {
-            let _ = CommandPalette::new(tl!("Command Palette"), &c.entries, &c.index, Bind::bound(&mut app.ui.command_palette_open))
-                .state(Bind::bound(&mut app.ui.command_palette_state))
-                .recents(Bind::bound(&mut app.ui.command_palette_recents))
-                .placeholder(tl!("Search commands, workspaces, panels…"))
-                .face(PaletteFace::Dialog)
-                .show(ui);
-        }
+        let Some(c) = cache.as_ref() else { return };
+        let mut open = app.ui.command_palette_open;
+        let query_before = app.ui.command_palette_state.query.clone();
+        let shared_state = RefCell::new(app.ui.command_palette_state.clone());
+
+        with_env(
+            ui,
+            |overrides| {
+                overrides.values.set(ModalBackdrop::Shade(96));
+            },
+            |ui| {
+                let share = ViewportShare::new(0.56, 0.68);
+                let _ = Popover::new(tl!("Command Palette"), Bind::bound(&mut open))
+                    .collection_body()
+                    .least_width(LeastWidth::Palette)
+                    .overlay(move |_| {
+                        let mut overlay = Overlay::modal()
+                            .dismiss(Dismiss::new().outside(Outside::Close))
+                            .place(Place::Float(FloatPlace::top_centered((1.0 - share.y) / 2.0)));
+                        overlay.fit = OverlayFit::ContentCapped(share);
+                        overlay
+                    })
+                    .show(ui, |ui, cx| {
+                        let status_text = RefCell::new(String::new());
+                        Stack::new()
+                            .fill_width()
+                            .least_width(LeastWidth::Palette)
+                            .header(|ui, _| {
+                                let mut st = shared_state.borrow_mut();
+                                TextField::search(tl!("Search commands"), Bind::bound(&mut st.query))
+                                    .placeholder(tl!("Search commands, workspaces, panels…"))
+                                    .drives(list_id)
+                                    .sizing(Sizing::FillWidth)
+                                    .automation_key("commandPalette.search")
+                                    .show(ui);
+                                if st.query != query_before {
+                                    st.selected = None;
+                                }
+                            })
+                            .footer(|ui, _| {
+                                let line = status_text.borrow();
+                                if !line.is_empty() {
+                                    Text::new(line.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+                                }
+                            })
+                            .show(ui, |ui, _| {
+                                let query = shared_state.borrow().query.trim().to_owned();
+                                let recent_idx: Vec<usize> = app
+                                    .ui
+                                    .command_palette_recents
+                                    .iter()
+                                    .filter_map(|cmd| c.entries.iter().position(|e| e.command() == cmd))
+                                    .take(8)
+                                    .collect();
+                                let raw_candidates: Vec<usize> = if !query.is_empty() {
+                                    rank(&c.index, &query, &recent_idx, &|_| 0)
+                                } else if !recent_idx.is_empty() {
+                                    recent_idx
+                                } else {
+                                    (0..c.entries.len()).collect()
+                                };
+                                let mut seen: Vec<&CommandRef> = Vec::new();
+                                let mut keys: Vec<usize> = raw_candidates
+                                    .into_iter()
+                                    .filter(|at| {
+                                        let cmd = c.entries[*at].command();
+                                        if seen.contains(&cmd) {
+                                            false
+                                        } else {
+                                            seen.push(cmd);
+                                            true
+                                        }
+                                    })
+                                    .collect();
+                                let total = keys.len();
+                                keys.truncate(if query.is_empty() { 12 } else { 50 });
+
+                                let mut labels = Vec::with_capacity(keys.len());
+                                let mut paths = Vec::with_capacity(keys.len());
+                                let mut chords = Vec::with_capacity(keys.len());
+                                let mut enabled = Vec::with_capacity(keys.len());
+                                let mut icons = Vec::with_capacity(keys.len());
+                                let mut hints = Vec::with_capacity(keys.len());
+                                for &at in &keys {
+                                    let entry = &c.entries[at];
+                                    let resolved = commands::resolve_beneath(&ctx, entry.command().clone());
+                                    let path = match entry.home() {
+                                        Some(home) => view.resolve(home).as_str().to_owned(),
+                                        None => entry.path().iter().map(|p| view.resolve(p).as_str().to_owned()).collect::<Vec<_>>().join(&path_sep),
+                                    };
+                                    let icon = entry.icon().cloned().or_else(|| match resolved.icon.as_ref()? {
+                                        std::borrow::Cow::Borrowed(name) => Some(IconSpec::svg(IconId::new(name))),
+                                        std::borrow::Cow::Owned(_) => None,
+                                    });
+                                    labels.push(view.resolve(entry.label()).as_str().to_owned());
+                                    paths.push((!path.is_empty()).then_some(path));
+                                    chords.push(resolved.chord.as_ref().map(|ch| ch.display_for(os, kb_layout)));
+                                    enabled.push(resolved.enabled);
+                                    icons.push(icon);
+                                    hints.push(resolved.hint.as_ref().map(|h| h.to_string()));
+                                }
+
+                                let mut selection = Selection::default();
+                                selection.lead = if keys.is_empty() {
+                                    None
+                                } else {
+                                    let idx = shared_state.borrow().selected.unwrap_or(0).min(keys.len().saturating_sub(1));
+                                    Some(keys[idx])
+                                };
+                                let mut lead = selection.lead;
+                                let stamp = {
+                                    use std::hash::{Hash as _, Hasher as _};
+                                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                                    query.hash(&mut h);
+                                    h.finish()
+                                };
+                                let source = PaletteRows { keys: &keys, labels: &labels, enabled: &enabled };
+                                let events = List::options(tl!("Commands"))
+                                    .id(list_id)
+                                    .arrows_wrap(true)
+                                    .selection(Bind::bound(&mut selection))
+                                    .keyboard_lead(Bind::bound(&mut lead))
+                                    .rows_stamp(stamp)
+                                    .empty(tl!("No matching commands"))
+                                    .sizing(Sizing::Fill)
+                                    .show_items(ui, &source, &mut |key, _| {
+                                        let pos = keys.iter().position(|k| k == key).unwrap_or(0);
+                                        let mut row = ListRow::new(labels[pos].clone()).option().command_row().enabled(enabled[pos]);
+                                        if let Some(icon) = &icons[pos] {
+                                            row = row.icon(icon.clone());
+                                        }
+                                        match (&paths[pos], &chords[pos]) {
+                                            (Some(path), Some(chord)) => {
+                                                row = row.trailing(chord.clone()).optional(format!("{path}   ·"));
+                                            }
+                                            (None, Some(chord)) => {
+                                                row = row.trailing(chord.clone());
+                                            }
+                                            (Some(path), None) => {
+                                                row = row.optional(path.clone());
+                                            }
+                                            (None, None) => {}
+                                        }
+                                        row
+                                    })
+                                    .events;
+                                selection.lead = lead;
+                                for event in events {
+                                    match event {
+                                        CollectionEvent::LeadMoved { key, .. } => selection.lead = Some(key),
+                                        CollectionEvent::Activate(at) => {
+                                            if let Some(entry) = c.entries.get(at) {
+                                                picked = Some(entry.command().clone());
+                                                cx.request_close();
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                let next_sel = selection.lead.and_then(|k| keys.iter().position(|item| *item == k));
+                                shared_state.borrow_mut().selected = next_sel;
+                                let active_pos = next_sel.unwrap_or(0);
+                                let line = if let Some(hint) =
+                                    hints.get(active_pos).and_then(|h| h.as_ref()).filter(|_| !enabled.get(active_pos).copied().unwrap_or(true))
+                                {
+                                    hint.clone()
+                                } else if query.is_empty() {
+                                    tl!("Type to search commands · Enter to run · Esc to close").to_string()
+                                } else if total == 0 {
+                                    tl!("No matching commands").to_string()
+                                } else if keys.len() < total {
+                                    tlf!("Showing {shown} of {total} results", shown = keys.len(), total = total)
+                                } else if total == 1 {
+                                    tl!("1 result").to_string()
+                                } else {
+                                    tlf!("{total} results", total = total)
+                                };
+                                *status_text.borrow_mut() = line;
+                            });
+                    });
+            },
+        );
+        app.ui.command_palette_state = shared_state.into_inner();
+        app.ui.command_palette_open = open;
     });
+
+    if let Some(cmd) = picked {
+        app.ui.command_palette_open = false;
+        commands::fire_beneath(&ctx, cmd.clone(), FireSource::Palette);
+        CommandPalette::remember(&mut app.ui.command_palette_recents, cmd);
+    }
 }

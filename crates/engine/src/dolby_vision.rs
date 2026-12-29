@@ -27,10 +27,10 @@ pub const CAPTION: &str = "Dolby Vision";
 pub fn refusal(info: &MediaInfo) -> Option<String> {
     let video = info.video.as_ref()?;
     if video.dolby_vision_switches {
-        return Some("Dolby Vision configuration changes between samples, so FilmCraft can't show it".into());
+        return Some("Dolby Vision configuration changes between samples, so FilmStrike can't show it".into());
     }
     let dv = video.dolby_vision?;
-    (!dv.base_layer_compatible()).then(|| format!("Dolby Vision profile {} has no HDR10, SDR or HLG base layer, so FilmCraft can't show it", dv.profile))
+    (!dv.base_layer_compatible()).then(|| format!("Dolby Vision profile {} has no HDR10, SDR or HLG base layer, so FilmStrike can't show it", dv.profile))
 }
 
 /// `src`, or why FilmCraft can't show it ([`refusal`]): a file being taken into use (imported,

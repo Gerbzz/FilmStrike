@@ -400,7 +400,7 @@ fn open_demo_project_clears_saved_path_so_save_does_not_overwrite() {
 }
 
 /// The Demo Project's name, which its auto-save versions are named after.
-const DEMO: &str = "FilmCraft – Demo Project";
+const DEMO: &str = "FilmStrike – Demo Project";
 
 fn snapshot_session(tag: &str) -> (Session, std::path::PathBuf) {
     let d = std::env::temp_dir().join(format!("fc-{tag}-{}", std::process::id()));

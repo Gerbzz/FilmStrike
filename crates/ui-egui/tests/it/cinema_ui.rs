@@ -70,7 +70,7 @@ fn cinema_mode_shows_the_composite_and_keeps_the_saved_display() {
 #[test]
 fn the_key_enters_and_leaves() {
     let mut d = Driver::demo();
-    for preset in ["FilmCraft Default", "Premiere Pro Compatible"] {
+    for preset in ["FilmStrike Default", "Premiere Pro Compatible"] {
         d.exec("shortcuts.loadPreset", json!({"name": preset}));
         for entered in [true, false] {
             d.ok("ui.key", json!({"key": "Ctrl+`"}));

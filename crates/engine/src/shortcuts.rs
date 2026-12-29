@@ -65,7 +65,8 @@ pub fn panel_label(name: &str) -> &str {
     }
 }
 
-pub const DEFAULT_PRESET: &str = "FilmCraft Default";
+pub const DEFAULT_PRESET: &str = "FilmStrike Default";
+const LEGACY_DEFAULT_PRESET: &str = "FilmCraft Default";
 pub const PREMIERE_PRESET: &str = "Premiere Pro Compatible";
 pub const FCP_PRESET: &str = "Final Cut Pro Compatible";
 pub const AVID_PRESET: &str = "Avid Media Composer Compatible";
@@ -423,19 +424,29 @@ fn read_text(path: &Path) -> std::result::Result<String, String> {
     String::from_utf8(bytes).map_err(|_| format!("{}: not a text file", path.display()))
 }
 
+/// Maps the legacy `"FilmCraft Default"` preset name to [`DEFAULT_PRESET`] so saved profiles and
+/// older scripts keep loading seamlessly.
+fn normalize_builtin_name(name: &str) -> &str {
+    if name.eq_ignore_ascii_case(LEGACY_DEFAULT_PRESET) { DEFAULT_PRESET } else { name }
+}
+
 fn read_legacy(path: &Path) -> std::result::Result<PresetFile, String> {
     let text = read_text(path)?;
     let f = serde_json::from_str::<PresetFile>(&text).map_err(|e| e.to_string())?;
-    if f.format == FILE_FORMAT { Ok(f) } else { Err("not a FilmCraft keyboard shortcuts file".into()) }
+    if f.format == FILE_FORMAT { Ok(f) } else { Err("not a FilmStrike keyboard shortcuts file".into()) }
 }
 
 /// The custom set an imported file becomes: the set's own name, else "Imported"; never a built-in
-/// set's, which would hide it from the list (an exported "FilmCraft Default" imported again, #2489):
+/// set's, which would hide it from the list (an exported default preset imported again, #2489):
 /// that one gets " (Imported)".
 fn import_name(name: &str) -> String {
     let name = name.trim();
     let name = if name.is_empty() { "Imported" } else { name };
-    if BUILTIN_PRESETS.contains(&name) { format!("{name} (Imported)") } else { name.to_string() }
+    if BUILTIN_PRESETS.contains(&name) || name.eq_ignore_ascii_case(LEGACY_DEFAULT_PRESET) {
+        format!("{name} (Imported)")
+    } else {
+        name.to_string()
+    }
 }
 
 fn write_text(path: &Path, text: &str) -> std::result::Result<(), String> {
@@ -1040,7 +1051,7 @@ impl Shortcuts {
         let mut profiles = Profiles::default();
         profiles.reconcile(&self.builtins);
         for f in &users {
-            let name = f.name.trim();
+            let name = normalize_builtin_name(f.name.trim());
             if name.is_empty() || BUILTIN_PRESETS.contains(&name) {
                 continue;
             }
@@ -1049,7 +1060,7 @@ impl Shortcuts {
         // importing a set selects it; without an active file the earlier versions used the default
         let _ = profiles.select(DEFAULT_PRESET, &self.builtins);
         if let Some(a) = active {
-            let name = a.name.trim().to_string();
+            let name = normalize_builtin_name(a.name.trim()).to_string();
             if !a.modified && profiles.get(&name, &self.builtins).is_some() {
                 let _ = profiles.select(&name, &self.builtins);
             } else {
@@ -1105,6 +1116,7 @@ impl Shortcuts {
 
     /// Make the saved set `name` the active one.
     pub fn load_preset(&mut self, name: &str) -> std::result::Result<(), String> {
+        let name = normalize_builtin_name(name);
         let before = self.step();
         self.profiles.select(name, &self.builtins).map_err(|e| e.to_string())?;
         self.follow_profile(before);
@@ -1118,7 +1130,7 @@ impl Shortcuts {
         if name.is_empty() {
             return Err("a preset needs a name".into());
         }
-        if BUILTIN_PRESETS.iter().any(|b| b.eq_ignore_ascii_case(name)) {
+        if BUILTIN_PRESETS.iter().any(|b| b.eq_ignore_ascii_case(name)) || name.eq_ignore_ascii_case(LEGACY_DEFAULT_PRESET) {
             return Err(format!("`{name}` is a built-in preset; choose another name"));
         }
         let path = self.profiles_path().ok_or("no data directory for custom presets")?;
@@ -1146,6 +1158,7 @@ impl Shortcuts {
     }
 
     pub fn delete_preset(&mut self, name: &str) -> std::result::Result<(), String> {
+        let name = normalize_builtin_name(name);
         let before = self.step();
         self.profiles.delete(name, &self.builtins).map_err(|e| e.to_string())?;
         self.follow_profile(before);

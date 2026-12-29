@@ -269,9 +269,16 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let rows = recent::rows(&ctx, &app.session.prefs.general.recent_projects, &app.session.services);
     // The starting points, in order. Importing files, Bars and Tone and the demo footage are for a project already
     // open: they are on the Import tab, in File ▸ Import and File ▸ New, and dropping files on the window.
-    let mut cards = vec![("file.newProject", tl!("New Project"), "new_file"), (OPEN, tl!("Open Project…"), "folder")];
+    let mod_key = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
+    let new_detail = tlf!("Blank timeline · {k}+N", k = mod_key);
+    let open_detail = tlf!("Browse .fcproj · {k}+O", k = mod_key);
+    let demo_detail = tl!("Multi-track sample edit").to_string();
+    let mut cards = vec![
+        ("file.newProject", tl!("New Project"), "new_file", new_detail),
+        (OPEN, tl!("Open Project…"), "folder", open_detail),
+    ];
     if !app.session.prefs.general.hide_demo_project {
-        cards.push((DEMO, tl!("Demo project"), "sequence"));
+        cards.push((DEMO, tl!("Demo Project"), "sequence", demo_detail));
     }
     let thumbnails = Thumbnails::<demo_poster::DemoPoster>::in_context(&ctx, "filmcraft.home.demoPoster", ThumbnailOptions::new());
     let poster = demo_poster::PosterSource;
@@ -310,7 +317,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                     Stack::new().gap(Gap::PageSection).fill_width().show(ui, |ui, _| {
                         Stack::new().gap(Gap::CardRow).fill_width().show(ui, |ui, _| {
                             // Production's page title, larger than a section heading (q842), and the cards a card row's gap under it.
-                            Text::new(tl!("Home")).role(TypeRole::PageTitle).show(ui);
+                            Stack::new().gap(Gap::Tight).fill_width().show(ui, |ui, _| {
+                                Text::new(tl!("Home")).role(TypeRole::PageTitle).show(ui);
+                                Text::new(tl!("Create a new project, open an existing edit, or explore the built-in multi-track demo."))
+                                    .shade(craft::ui::display::Shade::Muted)
+                                    .show(ui);
+                            });
                             let source = keyed(&cards, |card| card.0);
                             // The start page scrolls; the grid takes its full height inside it.
                             // Production's source cards: flat, the glyph large in the accent at the top start, a glyph and a half of
@@ -318,6 +330,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                             let grid = TileGrid::new(tl!("Start a project"))
                                 .card()
                                 .card_text(CardText::Source)
+                                .detail_line()
                                 .thumb_size(ThumbSize::Large)
                                 .zoom(GridZoom::Fixed(f64::from(SOURCE_CARD_GLYPHS)))
                                 .aspect(SOURCE_CARD_ASPECT)
@@ -325,8 +338,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                                 .natural_height(true);
                             let result = grid.show_items(ui, &source, &mut |key, _| {
                                 let card = cards.iter().find(|card| card.0 == *key);
-                                let Some((cmd, title, icon)) = card else { return Tile::new("") };
-                                let mut tile = Tile::new(*title).automation_key(format!("home.{cmd}"));
+                                let Some((cmd, title, icon, detail)) = card else { return Tile::new("") };
+                                let mut tile = Tile::new(*title).detail(detail.clone()).automation_key(format!("home.{cmd}"));
                                 if *cmd == DEMO && demo_open {
                                     // In words, not only a look: the badge's tip is part of the card's name.
                                     let mut badge = TileBadge::new(
@@ -365,7 +378,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                                         // The trash can goes with the card: the keyboard's place stays with the cards.
                                         focus::request(&ctx, FocusTarget::Id(list));
                                     }
-                                    if demo_open && close_box(ui, Corner::Picture(thumb, 0), tl!("Demo project"), CLOSE_DEMO) {
+                                    if demo_open && close_box(ui, Corner::Picture(thumb, 0), tl!("Demo Project"), CLOSE_DEMO) {
                                         close_action = true;
                                     }
                                 }
@@ -401,9 +414,9 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
         match crate::menus::invoke(app, &ctx, HIDE_DEMO, json!({})) {
             // Without a preferences file the choice lasts for this session only.
             Ok(reply) if reply.get("saved").and_then(serde_json::Value::as_bool) == Some(false) => {
-                announce(&ctx, tl!("Demo project hidden for this session only"), Politeness::Polite)
+                announce(&ctx, tl!("Demo Project hidden for this session only"), Politeness::Polite)
             }
-            Ok(_) => announce(&ctx, tl!("Demo project hidden"), Politeness::Polite),
+            Ok(_) => announce(&ctx, tl!("Demo Project hidden"), Politeness::Polite),
             Err(e) => app.status(e),
         }
     }

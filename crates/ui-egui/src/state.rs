@@ -320,7 +320,7 @@ impl Default for TimelineView {
             a_scroll: 0.0,
             split: 0.5,
             video_track_h: 48.0,
-            audio_track_h: 44.0,
+            audio_track_h: 39.0,
             header_w: 204.0,
             show_thumbnails: true,
             thumbnail_mode: thumbnail_mode_default(),

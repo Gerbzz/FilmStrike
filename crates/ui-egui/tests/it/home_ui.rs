@@ -140,7 +140,7 @@ fn home_starts_a_new_project_or_the_demo() {
     // The New Project card is a card named by its visible title, which a keyboard reaches.
     assert!(d.names("ListItem").iter().any(|n| n.starts_with("New Project")), "the card is named by its title");
     // The demo card's picture is the demo's frame: it lands off the UI thread, and is named by the card's title.
-    d.wait_until("the demo frame", |d| d.names("Image").iter().any(|n| n.starts_with("Demo project")));
+    d.wait_until("the demo frame", |d| d.names("Image").iter().any(|n| n.starts_with("Demo Project")));
     d.snapshot("cards");
     let (before, dir) = (d.app().session.document_epoch, tempfile::tempdir().unwrap());
     d.app().session.prefs.general.new_project_folder = dir.path().to_string_lossy().into_owned();
@@ -471,7 +471,7 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     press(&mut d, "Tab");
     assert!(focused(&d, "Hide Demo Project"), "Tab goes from the card to its trash can");
     press(&mut d, "Tab");
-    assert!(focused(&d, "Close Demo project"), "then to its Close box");
+    assert!(focused(&d, "Close Demo Project"), "then to its Close box");
     press(&mut d, "Shift+Tab");
     assert!(focused(&d, "Hide Demo Project"), "and back");
     d.snapshot("hide-demo-open");
@@ -479,10 +479,15 @@ fn the_open_demo_s_card_is_hidden_from_the_keyboard_beside_its_close_box() {
     press(&mut d, "Enter");
     d.frames(2);
     assert!(!d.has(DEMO_CARD), "Enter hides the card");
-    assert!(d.texts().contains("Demo project hidden for this session only"), "and says so, with no preferences file to keep it in");
+    assert!(d.texts().contains("Demo Project hidden for this session only"), "and says so, with no preferences file to keep it in");
     assert!(d.app().project_open() && d.app().session.demo_open(), "the demo stays open");
     assert_eq!((d.app().session.document_epoch, d.app().ui.mode), (epoch, Mode::Home));
-    assert!(focused(&d, "Open Project…"), "the keyboard's place moves to the card before it");
+    assert!(
+        d.harness
+            .query_all(egui_kittest::kittest::By::new().predicate(|node| node.label().is_some_and(|l| l.starts_with("Open Project…"))))
+            .any(|node| node.accesskit_node().is_focused()),
+        "the keyboard's place moves to the card before it"
+    );
 }
 
 #[test]

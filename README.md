@@ -52,12 +52,12 @@ FilmStrike (formerly ClipStrike) is a native Rust desktop video editor (`filmstr
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="assets/screenshots/clipstrike-editor-current.png"><img src="docs/assets/filmstrike-editor-demo.png" width="100%" alt="ClipStrike editor showing a procedural sunset preview, media bins, and video and audio tracks" /></a>
-      <br/><strong>Built-in procedural demo (historical image)</strong><br/>
-      This historical image shows the editor before the FilmStrike display rename and was captured from the public source using the app's own window screenshot command. Its built-in demo uses procedural media; no personal footage or match recording is included. See <a href="docs/SCREENSHOT_PROVENANCE.md">screenshot provenance</a>.
+      <a href="docs/assets/filmstrike-editor-demo.png"><img src="docs/assets/filmstrike-editor-demo.png" width="100%" alt="FilmStrike editor showing the procedural sunset demo, project media bins, Program monitor, and multi-track timeline" /></a>
+      <br/><strong>Built-in procedural demo</strong><br/>
+      Captured live from FilmStrike on Windows using the built-in procedural demo project — zero external footage required. See <a href="docs/SCREENSHOT_PROVENANCE.md">screenshot provenance</a>.
     </td>
     <td width="50%" valign="top">
-      <a href="docs/assets/filmstrike-export.png"><img src="docs/assets/filmstrike-export.png" width="100%" alt="Export workspace showing Media File and YouTube presets and H.264 MP4 encoding controls" /></a>
+      <a href="docs/assets/filmstrike-export.png"><img src="docs/assets/filmstrike-export.png" width="100%" alt="FilmStrike Export workspace showing local Media File delivery and H.264 MP4 encoding controls" /></a>
       <br/><strong>Export &amp; headless CLI</strong><br/>
       Clean-room pure-Rust H.264, ProRes, DNxHR, APV, WAV, AAC, and MP3 encoders plus Windows Media Foundation decode and NVIDIA NVENC H.264 / HEVC / AV1 hardware encode.
     </td>

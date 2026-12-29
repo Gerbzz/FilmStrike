@@ -137,16 +137,16 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.values.set(MarkerPlacement::InRuler);
     // Production's monitors (Reference, Trim, Slip) stood their frames on the panel surface, with no black bars.
     env.values.set(Letterbox::Surface);
-    // Each scope's plot fills its cell, its name over the plot.
-    env.values.set(craft::imaging::ui::ScopeCells::Plot);
+    // Each scope sits in a framed cell with its name cleanly above the plot for crisp contrast.
+    env.values.set(craft::imaging::ui::ScopeCells::Framed);
     // Production's vectorscopes: a ring ticked in degrees, a half ring and the axes, hairline targets.
     env.values.set(craft::imaging::ui::VectorscopeGraticule::Degrees);
     // Production's monitor rulers wrote their left numbers upright, cut at the strip's edge.
     env.values.set(craft::ui::canvas::RulerNumbers::Upright);
     // Production's canvases showed no values beside the pointer while a shape was drawn or moved.
     env.values.set(craft::ui::canvas::ShowReadouts(false));
-    // The timeline's and the monitors' zoom bars had a round grip at each end of the thumb.
-    env.values.set(craft::ui::style::ZoomEnds::Grips);
+    // Plain zoom-bar thumb avoids squashed circular grip dots on short fitted sequences.
+    env.values.set(craft::ui::style::ZoomEnds::Plain);
     // Production's scroll areas showed a solid bar, its thumb the bar's whole thickness on a tinted track, at rest too.
     env.values.set(craft::ui::style::ScrollBarRest::Solid);
     // Production's sliders showed the groove alone, with no fill up to the thumb.
@@ -274,9 +274,9 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // the updater (and its dialogs) is native only: the web build has no `update` feature
     #[cfg(not(target_arch = "wasm32"))]
     env.values.set(craft::update::stack_dialogs::UpdateHeadLook::Thumbnail);
-    // Standard ruler alignment places 00:00:00:00 cleanly inside the left edge without clipping ":00:00",
-    // while keeping full clip name bands, thumbnails, waveforms, and markers.
-    env.values.set(craft::timeline::ui::TimelineLook::Standard);
+    // Video timeline look keeps dedicated top clip name bands (clear of transitions and audio volume
+    // lines), thick selection borders, the video/audio divider bar, and a docked bottom zoom bar.
+    env.values.set(craft::timeline::ui::TimelineLook::Video);
     // Production's locked tracks still let a click or the menu pick a clip; only its drags were refused.
     env.values.set(craft::timeline::ui::LockedClips::Pickable);
     // Production's transport: its own media glyphs, larger than a tool strip's on roomier buttons set apart, lit toggles in

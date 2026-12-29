@@ -447,13 +447,13 @@ fn a_saved_layout_wins_over_an_older_remembered_one() {
     // save a different layout, then end without remembering (a crash): the saved layout comes back
     let mut d = Driver::launch(&data);
     assert!(!d.shows(PanelKind::Metadata));
-    d.ok("ui.panel.close", json!({"panel": "Info"}));
+    d.ok("ui.panel.close", json!({"panel": "Markers"}));
     d.ok("ui.panel.show", json!({"panel": "Metadata"}));
     d.menu("window.workspace.saveChanges", json!({}));
     assert!(saved_file(&data)["last"].is_null(), "Save Changes drops the remembered layout");
     drop(d);
     let mut d = Driver::launch(&data);
-    assert!(d.shows(PanelKind::Metadata) && !d.shows(PanelKind::Info), "the saved layout, not the remembered one");
+    assert!(d.shows(PanelKind::Metadata) && !d.shows(PanelKind::Markers), "the saved layout, not the remembered one");
 
     // Reset to Saved Layout drops it too
     d.ok("ui.panel.close", json!({"panel": "Metadata"}));

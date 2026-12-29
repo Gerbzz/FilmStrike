@@ -599,6 +599,7 @@ fn tab_menu(h: &mut Harness<'_, FilmcraftApp>, tab: &str, item: &str) {
 fn close_panel_group_keeps_the_timeline_and_closes_the_sequence() {
     let mut h = demo_harness();
     let ctx = h.ctx.clone();
+    menus::invoke(h.state_mut(), &ctx, "window.panel.Info", json!({})).unwrap();
     menus::invoke(h.state_mut(), &ctx, "window.dockPanel", json!({"panel": "Info", "anchor": "Timeline", "zone": "center"})).unwrap();
     for _ in 0..3 {
         step(&mut h);

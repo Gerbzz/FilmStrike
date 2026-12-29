@@ -50,7 +50,8 @@ class RenameContract(unittest.TestCase):
         readme = read("README.md")
         self.assertIn("FilmStrike", readme)
         self.assertIn('src="docs/assets/FilmStrike-readme.webp"', readme)
-        self.assertIn("historical image", readme)
+        self.assertIn("docs/SCREENSHOT_PROVENANCE.md", readme)
+        self.assertNotIn("clipstrike-editor-current.png", readme)
         self.assertFalse((ROOT / "docs/brand").exists())
         self.assertFalse((ROOT / "assets/app-icon").exists())
 

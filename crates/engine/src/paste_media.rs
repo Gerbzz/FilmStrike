@@ -43,7 +43,7 @@ fn paste_media(s: &mut Session, p: &Value) -> Result<Value> {
     let mut skipped = Vec::new();
     paths.retain(|path| {
         if crate::project_import::is_project_file(path) {
-            skipped.push(format!("{path}: use File > Import to import a FilmCraft project"));
+            skipped.push(format!("{path}: use File > Import to import a FilmStrike project"));
             false
         } else {
             true

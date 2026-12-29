@@ -354,21 +354,74 @@ def run_suite(args: argparse.Namespace) -> None:
                 client.wait_frames(3)
             captured.append(client.screenshot(shots_dir / "05-assembly-darkest.png"))
 
-            # Color workspace with first video clip selected + Color Grading applied
+            # Color workspace with first video clip selected + Color Grading applied (Scopes + Basic Correction)
             client.exec("timeline.select", {"clips": [first_clip_id]})
             client.exec("effects.apply", {"clips": [first_clip_id], "effect": "lumetri"})
             client.ok("ui.set", {"workspace": "Color"})
             client.wait_frames(8)
             captured.append(client.screenshot(shots_dir / "06-color-scopes-darkest.png"))
 
-            # Effects workspace with keyframes visible
+            # Distinct Color Grading panel capture: collapse Basic Correction, expand Color Wheels & Match
+            # and apply a tasteful warm golden-hour grade so scopes and 3-way wheels visibly respond
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "temperature", "value": 18.0})
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "saturation", "value": 114.0})
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "contrast", "value": 14.0})
+            if client.has("lumetri.section.Basic Correction"):
+                client.ok("ui.click", {"id": "lumetri.section.Basic Correction"})
+            if client.has("lumetri.section.Color Wheels & Match"):
+                client.ok("ui.click", {"id": "lumetri.section.Color Wheels & Match"})
+            client.wait_frames(8)
+            captured.append(client.screenshot(shots_dir / "12-color-panel-darkest.png"))
+            # Restore Color Grading sections & default params for subsequent steps
+            if client.has("lumetri.section.Color Wheels & Match"):
+                client.ok("ui.click", {"id": "lumetri.section.Color Wheels & Match"})
+            if client.has("lumetri.section.Basic Correction"):
+                client.ok("ui.click", {"id": "lumetri.section.Basic Correction"})
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "temperature", "value": 0.0})
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "saturation", "value": 100.0})
+            client.exec("effects.setParam", {"clip": first_clip_id, "effect": "lumetri", "param": "contrast", "value": 0.0})
+            client.wait_frames(4)
+
+            # Effects workspace with keyframes visible — also assert zero fake disabled Source segment
             client.ok("ui.set", {"workspace": "Effects"})
             client.exec("timeline.select", {"clips": [first_clip_id]})
             client.wait_frames(6)
+            ec_els = client.elements("")
+            ec_labels = [str(e.get("label", "")) for e in ec_els]
+            assert_true(
+                not any(lbl.startswith("Source · ") for lbl in ec_labels),
+                f"Fake disabled 'Source · <clip>' toggle still rendered in Effect Controls",
+            )
             captured.append(client.screenshot(shots_dir / "07-effects-keyframes-darkest.png"))
 
-            # Return to Editing
+            # Audio workspace: verify Essential Sound > Music > Duration renders real Remix controls (zero stub)
+            audio_items = seq["audio"][1]["items"] if len(seq.get("audio", [])) > 1 else seq["audio"][0]["items"]
+            if audio_items:
+                music_clip_id = audio_items[0]["clip"]
+                client.ok("ui.set", {"workspace": "Audio"})
+                client.exec("timeline.select", {"clips": [music_clip_id]})
+                client.exec("essentialSound.setType", {"clips": [music_clip_id], "type": "music"})
+                client.wait_frames(5)
+                if client.has("essentialSound.tab.Edit"):
+                    client.ok("ui.click", {"id": "essentialSound.tab.Edit"})
+                    client.wait_frames(3)
+                if client.has("essentialSound.section.Duration"):
+                    client.ok("ui.click", {"id": "essentialSound.section.Duration"})
+                    client.wait_frames(4)
+                assert_true(
+                    client.has("essentialSound.duration.enable") or client.has("essentialSound.duration.properties"),
+                    "Essential Sound > Music > Duration missing wired Remix controls",
+                )
+                es_labels = " ".join(str(e.get("label", "")) for e in client.elements("essentialSound."))
+                assert_true("not available yet" not in es_labels.lower(), f"Dead stub text in Essential Sound: {es_labels}")
+
+            # Verify Keyboard Shortcuts default preset is FilmStrike Default (zero FilmCraft leak)
+            presets_info = client.exec("shortcuts.presets")
+            assert_eq(presets_info.get("active"), "FilmStrike Default", f"Unexpected default shortcut preset: {presets_info}")
+
+            # Return to Editing with first video clip selected
             client.ok("ui.set", {"workspace": "Editing"})
+            client.exec("timeline.select", {"clips": [first_clip_id]})
             client.wait_frames(5)
 
         check_step("2. Demo Project, Themes (Darkest/Light/1280x720) & Workspaces", step_demo_themes_and_workspaces, results)
@@ -469,7 +522,13 @@ def run_suite(args: argparse.Namespace) -> None:
             status_import = (client.find("status.text") or {}).get("label", "")
             assert_true("marquee" not in status_import.lower(), f"Timeline tool hint leaked onto Import: {status_import}")
 
-            client.ok("ui.set", {"mode": "export"})
+            client.ok("ui.set", {
+                "mode": "export",
+                "export": {
+                    "location": "C:\\Users\\Public\\Videos\\FilmStrike",
+                    "fileName": "Main Edit",
+                },
+            })
             client.wait_frames(5)
             assert_true(not client.has("header.workspaceName"), "Workspace switcher leaked onto Export mode")
             status_export = (client.find("status.text") or {}).get("label", "")
@@ -589,6 +648,7 @@ def run_suite(args: argparse.Namespace) -> None:
                     "02-editing-darkest-1600x980.png": "filmstrike-editor-demo.png",
                     "05-assembly-darkest.png": "filmstrike-assembly.png",
                     "06-color-scopes-darkest.png": "filmstrike-color-scopes.png",
+                    "12-color-panel-darkest.png": "filmstrike-color-panel.png",
                     "07-effects-keyframes-darkest.png": "filmstrike-keyframes.png",
                     "08-export-darkest.png": "filmstrike-export.png",
                 }
@@ -597,10 +657,6 @@ def run_suite(args: argparse.Namespace) -> None:
                     dst = docs_assets / dst_name
                     if src.is_file():
                         shutil.copy2(src, dst)
-                # Also refresh filmstrike-color-panel.png from color capture
-                color_src = shots_dir / "06-color-scopes-darkest.png"
-                if color_src.is_file():
-                    shutil.copy2(color_src, docs_assets / "filmstrike-color-panel.png")
                 print("    refreshed stale docs/assets/filmstrike-*.png captures", flush=True)
 
         check_step("8. Final Health Check & Screenshot Verification", step_final_health_and_assets, results)

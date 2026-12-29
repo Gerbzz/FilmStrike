@@ -12,7 +12,7 @@ use crate::control;
 const QUITTING: &str = "the app is quitting";
 /// The reason the waiting replies of the agent link's channel get when its server stops or restarts.
 #[cfg(not(target_arch = "wasm32"))]
-const AGENTS_STOPPED: &str = "the agent connection closed: the ArtCraft Launcher's switch or Settings › AI Integrations changed";
+const AGENTS_STOPPED: &str = "the agent connection closed: Settings › AI Integrations changed";
 
 impl FilmcraftApp {
     // ---------------------------------------------------------------- control channel

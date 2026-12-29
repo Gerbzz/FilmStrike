@@ -1113,6 +1113,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut Ui) -> bool {
         |ui| {
             PreferencesWindow::new(Bind::bound(&mut state))
                 .layout(PreferencesLayout::ClassicFooter)
+                .size(egui::vec2(780.0, 490.0))
                 .embedded()
                 .help(help_url())
                 .automation_key("settings")

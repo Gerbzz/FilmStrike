@@ -841,8 +841,9 @@ mod legacy {
 const TOOLS_WIDTH: f32 = 40.0;
 /// What [`TOOLS_WIDTH`] was before the panel was fitted to its tools.
 const OLD_TOOLS_WIDTH: f32 = 64.0;
-/// The width of the Audio Meters in the built-in workspaces, in points.
-const METERS_WIDTH: f32 = 116.0;
+/// The width of the Audio Meters in the built-in workspaces, in points: wide enough that the
+/// "Audio Meters" tab title never truncates beside its panel menu button.
+const METERS_WIDTH: f32 = 144.0;
 
 /// The default layout of a named workspace.
 pub fn workspace(name: &str) -> Layout {
@@ -874,7 +875,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         "Color" => hsplit(
             Ratio(0.79),
             vsplit(
-                Ratio(0.58),
+                Ratio(0.48),
                 hsplit(Ratio(0.42), tabs(&[LumetriScopes, Source, EffectControls], 0), tabs(&[Program], 0)),
                 hsplit(Ratio(0.3), tabs(&[Project, Info, Markers, History], 0), bottom_editing()),
             ),
@@ -883,9 +884,9 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         "Effects" => hsplit(
             Ratio(0.8),
             vsplit(
-                Ratio(0.5),
+                Ratio(0.545),
                 hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer], 1), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Info, Markers, History], 0), bottom_editing()),
+                hsplit(Ratio(0.32), tabs(&[Project, MediaBrowser, Markers, History], 0), bottom_editing()),
             ),
             vsplit(Ratio(0.5), tabs(&[Effects], 0), tabs(&[EssentialGraphics], 0)),
         ),
@@ -940,13 +941,13 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
         ),
         // Editing (default) — top: Source group | Program | Properties; bottom: Project group | Tools | Timeline | Meters.
         _ => vsplit(
-            Ratio(0.50),
+            Ratio(0.54),
             hsplit(
                 Ratio(0.72),
                 hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
                 tabs(&[Properties, EssentialGraphics, Text], 0),
             ),
-            hsplit(Ratio(0.29), tabs(&[Project, MediaBrowser, Info, Effects, Markers, History], 0), bottom_editing()),
+            hsplit(Ratio(0.32), tabs(&[Project, MediaBrowser, Effects, Markers], 0), bottom_editing()),
         ),
     }
 }

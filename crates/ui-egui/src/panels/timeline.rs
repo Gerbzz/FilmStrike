@@ -10,10 +10,10 @@ use craft::timeline::ui::ruler::SplitMarks as UiSplitMarks;
 use craft::timeline::ui::ruler::{RenderBarState, RenderSpan};
 use craft::timeline::ui::stack;
 use craft::timeline::ui::view::WheelScroll;
-use craft::timeline::ui::{Timeline, TimelineTool};
-use egui::Rect;
+use craft::timeline::ui::{Timeline, TimelineLook, TimelineTool};
+use egui::{Color32, Pos2, Rect, pos2};
 use filmcraft_project::{ItemId, Label, Sequence};
-use filmcraft_time::TimeRange;
+use filmcraft_time::{Tick, TimeRange};
 
 use crate::FilmcraftApp;
 use crate::panels::labels;
@@ -274,7 +274,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let storage = model::Storage::new(app, seq);
     let (output, (view, v_scroll, a_scroll)) = {
         let shared: &FilmcraftApp = app;
-        let mut model = model::SequenceModel::new(shared, seq, &storage);
+        let mut model = model::SequenceModel::new(shared, seq, &storage).with_panel_height(rect.height());
         let tv = &shared.ui.timeline;
         let prefs = &shared.session.prefs;
         let follow = match prefs.timeline.auto_scroll.as_str() {
@@ -333,7 +333,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     (tv.time, tv.v_scroll, tv.a_scroll) = (view, v_scroll, a_scroll);
 
     let response = output.response;
-    if output.axis.is_some() {
+    if let Some(axis) = output.axis {
+        fix_zero_ruler_label(ui, rect, &axis, &output.rows);
         let tv = &mut app.ui.timeline;
         if tv.fit_requested {
             // An empty sequence fits its 1 s minimum: remember that zoom, so its first clip fits again.
@@ -371,4 +372,61 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         super::time_display::menu(app, ui, &time, "timeline.timecode");
     }
     menus::show(app, ui, &response);
+}
+
+/// Under [`TimelineLook::Video`], `TimelineRuler` centers every major tick label on its tick x-coordinate.
+/// When the timeline sits at `t = 0` (`lane_left`), the left half of `"00:00:00:00"` falls outside the
+/// ruler's left edge and clips as `":00:00"`. Mask only that clipped left fragment inside the ruler's
+/// label band (leaving ticks, render bar, and playhead untouched) and draw `"00:00:00:00"` flush-inside
+/// the left edge whenever the next major tick leaves room.
+fn fix_zero_ruler_label(ui: &egui::Ui, rect: Rect, axis: &craft::timeline::ui::TimeAxis, rows: &[craft::timeline::ui::TimelineRow]) {
+    let env = craft::ui::runtime::env::Env::of(ui);
+    if env.view().get::<TimelineLook>() != TimelineLook::Video {
+        return;
+    }
+    let Some(lane_left) = rows.first().map(|r| r.lane_left) else { return };
+    if !lane_left.is_finite() || lane_left >= rect.right() {
+        return;
+    }
+    let x0 = axis.x_of(Tick::ZERO, lane_left);
+    let tokens = &env.tokens;
+    let sx = craft::ui::style::StyleCx::of_env(ui.ctx(), &env);
+    let label_size_pt = tokens.typography.caption.size;
+    let font = egui::FontId::proportional(label_size_pt);
+    let label_color: Color32 = sx.color(tokens.color.text.muted).egui();
+    let zero_text = craft::timeline::format_time(Tick::ZERO, &axis.format);
+    let galley = ui.painter().layout_no_wrap(zero_text, font, label_color);
+    let size = galley.size();
+    // Only act when the centered zero label actually clips across the ruler's left border.
+    if x0 - size.x * 0.5 >= lane_left || x0 + size.x * 0.5 <= lane_left {
+        return;
+    }
+    // Exact vertical geometry of `TimelineRuler`'s label band under `TimelineLook::Video` + `MarkerPlacement::InRuler`.
+    let markers_h = tokens.size.icon.sm;
+    let marker_inset = tokens.size.icon.sm + tokens.stroke.thick;
+    let rows_top = markers_h + marker_inset;
+    let band = tokens.size.handle.sm;
+    let body = tokens.typography.caption.line_height + tokens.size.handle.md;
+    let tick_row_bottom = rect.top() + rows_top + band + body - tokens.stroke.thin;
+    let tick_row_top = (tick_row_bottom - tokens.size.icon.glyph_sm).max(rect.top());
+    let label_top = (tick_row_top - size.y).max(rect.top());
+
+    let clip_left = (lane_left - 1.0).max(rect.left());
+    let clip = Rect::from_min_max(pos2(clip_left, rect.top()), pos2(rect.right(), tick_row_top)).intersect(ui.clip_rect());
+    if !clip.is_positive() {
+        return;
+    }
+    let mask_right = (x0 + size.x * 0.5 + 4.0).min(rect.right());
+    let mask = Rect::from_min_max(pos2(clip_left, (label_top - 2.0).max(rect.top())), pos2(mask_right, tick_row_top - 0.5));
+    let painter = ui.painter().with_clip_rect(clip);
+    let chrome: Color32 = sx.color(tokens.color.surface.chrome).egui();
+    if mask.is_positive() {
+        painter.rect_filled(mask, 0.0, chrome);
+    }
+    let draw_x = lane_left + 2.0;
+    // Draw the complete zero timecode only when it fits comfortably inside the ruler without colliding with the next tick.
+    let min_gap = tokens.typography.caption.line_height * 8.0;
+    if draw_x + size.x <= rect.right() && (draw_x + size.x + 6.0) <= (x0 + min_gap - size.x * 0.5) {
+        painter.galley(Pos2::new(draw_x, label_top), galley, label_color);
+    }
 }

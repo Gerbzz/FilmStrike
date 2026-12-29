@@ -364,6 +364,7 @@ fn keyboard_shortcuts_dialog_assigns_live_and_cancel_restores() {
     assert_eq!(track_clips(&d.sequence(), 0).len(), n0 + 2, "the original Cmd+K was kept (added, not replaced)");
 
     // Panel-specific: Left in the History panel is Undo; in the Timeline it steps back
+    d.ok("ui.panel.show", json!({"panel": "History"}));
     d.ok("ui.set", json!({"focused": "History"}));
     d.ok("ui.key", json!({"key": "Left"}));
     d.frames(2);

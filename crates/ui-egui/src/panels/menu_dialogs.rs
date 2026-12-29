@@ -279,7 +279,7 @@ fn source_settings_rows(info: &Value) -> Vec<Param> {
     rows.extend([
         Param::section(tl!("Tone")),
         Param::number("exposure", tl!("Exposure (stops)"), 0.0, 0.05, 2).bounds(Some(e_lo), Some(e_hi)),
-        Param::read_only_text("highlightsNote", "", tl!("Highlights: clipped (highlight recovery is not available yet)")).full_width(),
+        Param::read_only_text("highlightsNote", "", tl!("Highlights: clipped")).full_width(),
         Param::section(tl!("Decode Quality")),
         choice("demosaic", tl!("Demosaic"), &[("high", tl!("High (gradient-corrected)")), ("fast", tl!("Fast (bilinear)"))], true),
         Param::read_only_text("outputNote", "", tl!("Output color space: scene-linear Rec. 709")).full_width(),

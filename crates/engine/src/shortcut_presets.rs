@@ -253,8 +253,6 @@ pub const PREMIERE: &[Entry] = &[
     ("timeline.toggleAllSourceVideo", "Cmd+Alt+0", ""),
     ("timeline.toggleAllVideoTargets", "Cmd+0", ""),
     ("audio.toggleScrubbing", "Shift+S", ""),
-    ("window.workspace.learning", "Alt+Shift+7", ""),
-    ("window.workspace.review", "Alt+Shift+8", ""),
     ("window.workspace.allpanels", "Alt+Shift+9", ""),
     ("view.programZoom100", "Cmd+Shift+1", ""),
     ("view.programZoomFit", "Cmd+Shift+0", ""),

@@ -236,7 +236,7 @@ fn describe(s: &Session, id: ItemId) -> Result<Value> {
             "codec": codec,
             "container": m.info.container,
             "settings": null,
-            "message": format!("{what} has no source settings in FilmCraft. Source settings apply to camera raw formats; FilmCraft develops DNG and CinemaDNG (folders of DNG frames and MXF). R3D, ARRIRAW, BRAW and ProRes RAW are not decoded."),
+            "message": format!("{what} has no source settings in FilmStrike. Source settings apply to camera raw formats; FilmStrike develops DNG and CinemaDNG (folders of DNG frames and MXF). R3D, ARRIRAW, BRAW and ProRes RAW are not decoded."),
         }));
     }
     let pixel_format = m.info.video.as_ref().map(|v| v.pixel_format.clone()).unwrap_or_default();

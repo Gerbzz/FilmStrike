@@ -225,12 +225,12 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
     };
     use craft::timeline::{FollowMode, TimeFormat, TimeRange, TimeView};
     use craft::ui::buttons::IconButton;
-    use craft::ui::choice::Segmented;
-    use craft::ui::contract::{Bind, Entry, Show as _};
+    use craft::ui::contract::{Bind, Show as _};
+    use craft::ui::display::{Elide, Text};
     use craft::ui::layout_components::Stack;
     use craft::ui::runtime::env::Env;
     use craft::ui::sections::Panel;
-    use craft::ui::style::{ScrollBarKind, StyleCx};
+    use craft::ui::style::{ScrollBarKind, StyleCx, TypeRole};
     use craft::ui::text::FieldLook;
 
     let clip_ids: Vec<_> = clips.iter().map(|(clip, _, _)| *clip).collect();
@@ -345,12 +345,7 @@ fn show_body(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, clips: &[(Cl
                 let rtl = ui.layout().prefer_right_to_left();
                 let top = TopStrip::new(list).show(ui, |ui, _| {
                     Stack::new().fill_width().show(ui, |ui, _| {
-                        let entries = [
-                            Entry::new(false, tlf!("Source · {name}", name = it.name).to_string()).enabled(false),
-                            Entry::new(true, format!("{seq_name} · {}", it.name)),
-                        ];
-                        // one line across the list column, the two halves cut, as production's pair of pills
-                        Segmented::new(tl!("Source and sequence"), Bind::given(true), &entries).sizing(Sizing::FillWidth).show(ui);
+                        Text::new(format!("{seq_name} · {}", it.name)).role(TypeRole::BodyStrong).elide(Elide::End).show(ui);
                     });
                     Stack::new().fill_width().show(ui, |ui, _| {
                         // production's lane header: a short ruler and a thin clip bar over the lanes

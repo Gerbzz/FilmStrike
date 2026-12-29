@@ -338,7 +338,7 @@ fn only_one_project(_: &Session) -> std::result::Result<(), String> {
     Err("only one project is open".into())
 }
 
-const NO_CAPTIONS: &str = "the clip's media has no embedded captions FilmCraft can read (embedded CEA-608/708 caption streams are not supported yet)";
+const NO_CAPTIONS: &str = "the clip's media has no embedded captions FilmStrike can read (embedded CEA-608/708 caption streams are not supported yet)";
 
 fn no_embedded_captions(_: &Session) -> std::result::Result<(), String> {
     Err(NO_CAPTIONS.into())
@@ -1461,7 +1461,7 @@ pub fn system_report() -> Value {
     let formats: Vec<Value> =
         filmcraft_export::Format::ALL.iter().map(|f| json!({"format": f.label(), "available": filmcraft_export::available(*f)})).collect();
     json!({
-        "app": format!("FilmCraft {}", env!("CARGO_PKG_VERSION")),
+        "app": format!("FilmStrike {}", env!("CARGO_PKG_VERSION")),
         "os": std::env::consts::OS,
         "family": std::env::consts::FAMILY,
         "arch": std::env::consts::ARCH,

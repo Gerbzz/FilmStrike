@@ -4,7 +4,7 @@
 use craft::ui::buttons::ActiveLook;
 use craft::ui::contract::{Props as _, Tracked};
 use craft::ui::docking::{DockGrid, DockSizes};
-use craft::ui::rails::{LastUsed, RailTool, ToolRail, ToolSlot};
+use craft::ui::rails::{LastUsed, RailDensity, RailTool, ToolRail, ToolSlot};
 
 use crate::FilmcraftApp;
 use crate::state::Tool;
@@ -44,10 +44,12 @@ pub fn tool_slots() -> Vec<ToolSlot<Tool>> {
 /// to be there (row 1846).
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let rail = &app.ui.tool_rail;
-    let room = rail_room(ui, rail.slots.len());
+    let density = if ui.available_height() < 310.0 { RailDensity::Dense } else { RailDensity::Regular };
+    let room = rail_room(ui, rail.slots.len(), density);
     let output = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
         ToolRail::new(tl!("Tools"), &rail.slots, &app.ui.tool, &rail.last_used)
             .automation_key("tools")
+            .density(density)
             .active_look(ActiveLook::Solid)
             .bar_at_rest()
             .show_rail(ui, |_, _| {})
@@ -61,12 +63,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
 /// is all that keeps one more column out. The rail adds a column only when the padding beyond it fits whole, so a tool
 /// would wrap below a gap wide enough to hold it. The padding may shrink to the gap between two buttons; the panel
 /// clips the rest of it.
-fn rail_room(ui: &egui::Ui, cells: usize) -> egui::Rect {
+fn rail_room(ui: &egui::Ui, cells: usize, density: RailDensity) -> egui::Rect {
     let mut room = ui.available_rect_before_wrap();
     let env = craft::ui::runtime::env::Env::of(ui);
     let space = &env.tokens.tokens().space;
     let spare = (space.pad.control - space.gap.tight).max(0.0);
-    let grid = DockGrid::rail(cells).resolved(&DockSizes::of_scope(ui));
+    let grid = DockGrid::rail(cells).density(density).resolved(&DockSizes::of_scope(ui));
     let columns = grid.steps_within(room.width() + spare);
     if columns > grid.steps_within(room.width()) {
         let past = grid.width(columns) - room.width();

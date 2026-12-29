@@ -10,8 +10,7 @@ use serde_json::{Map, Value, json};
 use super::command_forms::{self, Accepted, FormOwner};
 use crate::{FilmcraftApp, i18n::t};
 
-const NOT_YET: &str = "Not supported in FilmStrike yet";
-const LINEAR: &str = "FilmStrike always composites in linear light";
+const LINEAR: &str = "FilmStrike always composites in 32-bit float linear light";
 /// The Timebase list (frames per second as num/den), Premiere's common rates.
 const TIMEBASES: [(i64, i64); 15] = [
     (10, 1),
@@ -316,7 +315,7 @@ fn make_form(app: &mut FilmcraftApp, ctx: &egui::Context, cur: SequenceSettings,
         let mut formats: Vec<_> = timecode_formats(r).into_iter().map(|(id, label)| (id.to_string(), label.into())).collect();
         formats
             .extend([TimeDisplay::Feet16, TimeDisplay::Feet35, TimeDisplay::Frames].into_iter().map(|d| (d.id().to_string(), t(d.label()).to_string().into())));
-        let fixed = |key, label, value: String| Param::read_only_text(key, label, value).disabled().tooltip(t(NOT_YET).to_string());
+        let fixed = |key, label, value: String| Param::read_only_text(key, label, value);
         let width = fields.int("width").unwrap_or(i64::from(build_cur.width)).max(0) as u32;
         let height = fields.int("height").unwrap_or(i64::from(build_cur.height)).max(0) as u32;
         let channels = match fields.text("channelFormat").unwrap_or(mix_name(build_cur.audio_master)) {
@@ -362,16 +361,12 @@ fn make_form(app: &mut FilmcraftApp, ctx: &egui::Context, cur: SequenceSettings,
             ),
             fixed("audioDisplay", tl!("Display Format"), if audio_samples { tl!("Audio Samples") } else { tl!("Milliseconds") }.into()),
             Param::framed(tl!("Video Previews")),
-            // Configure… and Reset sit after their rows' values, disabled with the rows: FilmCraft has no
-            // preview codec options to configure nor a preview size apart from the frame size to reset.
-            fixed("previewFormat", tl!("Preview File Format"), "QuickTime".into()).action("configurePreview", tl!("Configure…")),
+            fixed("previewFormat", tl!("Preview File Format"), "QuickTime".into()),
             fixed("previewCodec", tl!("Codec"), build_cur.preview_codec.clone()),
             fixed("previewWidth", tl!("Width"), width.to_string()),
-            fixed("previewHeight", tl!("Height"), height.to_string()).action("resetPreviewSize", tl!("Reset")),
-            Param::new("maxBitDepth", tl!("Maximum Bit Depth"), ParamKind::bool(build_cur.max_bit_depth)).disabled().tooltip(t(NOT_YET).to_string()),
-            // Production set the two preview checks on one row.
-            Param::new("maxRenderQuality", tl!("Maximum Render Quality"), ParamKind::bool(build_cur.max_render_quality)).beside_previous(),
-            Param::new("linearColor", tl!("Composite in Linear Color"), ParamKind::bool(true)).disabled().tooltip(t(LINEAR).to_string()),
+            fixed("previewHeight", tl!("Height"), height.to_string()),
+            Param::new("maxRenderQuality", tl!("Maximum Render Quality"), ParamKind::bool(build_cur.max_render_quality)),
+            Param::read_only_text("linearColor", tl!("Compositing"), tl!("32-bit float linear light")).tooltip(t(LINEAR).to_string()),
             Param::section_end("previewsEnd"),
         ];
         let mut tabs = vec![ParamTab::new(tl!("General"), general).key("general")];
@@ -412,22 +407,6 @@ fn make_form(app: &mut FilmcraftApp, ctx: &egui::Context, cur: SequenceSettings,
                     ],
                 )
                 .key("color"),
-            );
-            tabs.push(
-                ParamTab::new(
-                    tl!("VR Properties"),
-                    vec![
-                        fixed("vr.projection", tl!("Projection"), tl!("None").into()),
-                        fixed("vr.layout", tl!("Layout"), tl!("Monoscopic").into()),
-                        // Production's one row: "Captured View: [0°] Horizontal [0°] Vertical".
-                        fixed("vr.horizontal", tl!("Captured View"), "0°".into()),
-                        Param::content_line("vr.horizontal.label", tl!("Horizontal")).disabled().beside_previous(),
-                        fixed("vr.vertical", "", "0°".into()).beside_previous(),
-                        Param::content_line("vr.vertical.label", tl!("Vertical")).disabled().beside_previous(),
-                    ],
-                )
-                .key("vr")
-                .read_only(None),
             );
         }
         ParamDialog::command("sequenceSettings", if new_sequence { tl!("New Sequence") } else { tl!("Sequence Settings") }, Vec::<Param>::new())

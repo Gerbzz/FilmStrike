@@ -91,8 +91,6 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("mediaBrowser.menu.editColumns", "Edit Columns…"),
     ("mediaBrowser.menu.importAsImageSequence", "Import as Image Sequence"),
     ("mediaBrowser.menu.hoverScrub", "Hover Scrub"),
-    ("mediaBrowser.menu.createFolderForImportedProjects", "Create Folder For Imported Projects"),
-    ("mediaBrowser.menu.allowDuplicateMedia", "Allow Duplicate Media During Project Import"),
     ("mediaBrowser.menu.refresh", "Refresh"),
     ("mediaBrowser.menu.addFavorite", "Add to Favorites"),
     ("mediaBrowser.menu.removeFavorite", "Remove from Favorites"),
@@ -106,8 +104,6 @@ pub(crate) fn command_states(app: &FilmcraftApp, states: &mut craft::ui::runtime
     for (id, checked) in [
         ("mediaBrowser.menu.importAsImageSequence", prefs.import_as_image_sequence),
         ("mediaBrowser.menu.hoverScrub", prefs.hover_scrub),
-        ("mediaBrowser.menu.createFolderForImportedProjects", app.session.prefs.media.create_folder_for_imported_projects),
-        ("mediaBrowser.menu.allowDuplicateMedia", app.session.prefs.media.allow_duplicate_media),
     ] {
         states.set(CommandRef::new(id), CommandState::new().checked(checked));
     }
@@ -129,12 +125,6 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
         }
         "mediaBrowser.menu.importAsImageSequence" => ("mediaBrowser.settings", json!({"importAsImageSequence": !prefs.import_as_image_sequence})),
         "mediaBrowser.menu.hoverScrub" => ("mediaBrowser.settings", json!({"hoverScrub": !prefs.hover_scrub})),
-        "mediaBrowser.menu.createFolderForImportedProjects" => {
-            ("prefs.set", json!({"key": "media.createFolderForImportedProjects", "value": !app.session.prefs.media.create_folder_for_imported_projects}))
-        }
-        "mediaBrowser.menu.allowDuplicateMedia" => {
-            ("prefs.set", json!({"key": "media.allowDuplicateMedia", "value": !app.session.prefs.media.allow_duplicate_media}))
-        }
         "mediaBrowser.menu.refresh" => {
             refresh(ctx);
             app.session.browser.clear_probes();
@@ -188,8 +178,6 @@ pub(crate) fn panel_rows(app: &FilmcraftApp) -> Vec<craft::ui::menu::PanelRow> {
         row("editColumns", "mediaBrowser.menu.editColumns"),
         row("importAsImageSequence", "mediaBrowser.menu.importAsImageSequence"),
         row("hoverScrub", "mediaBrowser.menu.hoverScrub"),
-        row("createFolderForImportedProjects", "mediaBrowser.menu.createFolderForImportedProjects"),
-        row("allowDuplicateMedia", "mediaBrowser.menu.allowDuplicateMedia"),
         row("refresh", "mediaBrowser.menu.refresh"),
         PanelRow::Separator,
         row("favorite", favorite),

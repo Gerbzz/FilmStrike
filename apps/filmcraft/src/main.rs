@@ -221,7 +221,7 @@ fn nightly_cli_override_error(nightly: bool, launch: &Launch) -> Option<&'static
         return None;
     }
     if launch.control.port.is_some() || launch.control_input_only {
-        return Some("filmcraft: a nightly-v1 start does not start the stable control server; drive FilmCraft Nightly through ArtCraft Launcher");
+        return Some("filmstrike: a nightly-v1 start does not start the stable control server; drive FilmStrike Nightly through its launcher profile");
     }
     if launch.data_dir.is_some() {
         return Some("filmcraft: nightly-v1 cannot be combined with --data-dir; use --launch-profile nightly-v1 --profile-root <dir>");
@@ -731,9 +731,9 @@ fn app_creator(
         if let Some(health) = session_notice {
             if health.previous_unclean || health.warning {
                 let message = if health.previous_unclean {
-                    "The previous FilmCraft Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
+                    "The previous FilmStrike Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent."
                 } else {
-                    "FilmCraft Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
+                    "FilmStrike Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable."
                 };
                 let mut notice = filmcraft_ui_egui::notices::Notice::new(filmcraft_ui_egui::os_window::name(), vec![message.to_owned()]);
                 // Cleared only once a kept pass drew the notice: closing before that keeps the

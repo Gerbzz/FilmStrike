@@ -1542,27 +1542,31 @@ fn new_sequence_opens_its_dialog() {
     d.click("sequenceSettings.cancel");
 }
 
-/// Video Previews' Configure… follows the preview file format and Reset the preview height, on their rows, and both
-/// refuse while FilmCraft has no preview codec options or separate preview size: disabled, as their rows are.
+/// Sequence Settings presents clean read-only Video Preview rows without permanently disabled
+/// preview stub buttons, disabled Maximum Bit Depth checkbox, or a dead VR Properties tab.
 #[test]
-fn sequence_settings_preview_buttons_sit_on_their_rows_and_refuse() {
+fn sequence_settings_omits_disabled_preview_stubs_and_vr_tab() {
     let mut d = Driver::demo();
     d.ok("ui.menu.invoke", json!({"id": "sequence.settings"}));
     d.frames(10);
-    // `ui.elements` rects are [x, y, width, height].
-    let rect = |e: &Value| {
-        let r: Vec<f32> = e["rect"].as_array().into_iter().flatten().filter_map(|v| v.as_f64().map(|v| v as f32)).collect();
-        egui::Rect::from_min_size(egui::pos2(r[0], r[1]), egui::vec2(r[2], r[3]))
-    };
-    for (button, row) in
-        [("sequenceSettings.configurePreview", "sequenceSettings.previewFormat"), ("sequenceSettings.resetPreviewSize", "sequenceSettings.previewHeight")]
-    {
-        let shown = keyed(&mut d, button);
-        assert_eq!(shown["enabled"], false, "{button} is offered but refuses");
-        let b = rect(&shown);
-        let r = rect(&keyed(&mut d, row));
-        assert!(b.left() >= r.right() - 1.0, "{button} {b:?} follows {row}'s value {r:?}");
-        assert!(b.top() < r.bottom() && r.top() < b.bottom(), "{button} {b:?} is on {row}'s line {r:?}");
+    for removed in [
+        "sequenceSettings.configurePreview",
+        "sequenceSettings.resetPreviewSize",
+        "sequenceSettings.maxBitDepth",
+        "sequenceSettings.tab.vr",
+    ] {
+        assert!(d.ids(removed).is_empty(), "dead control {removed} must not be rendered");
+    }
+    for present in [
+        "sequenceSettings.previewFormat",
+        "sequenceSettings.previewCodec",
+        "sequenceSettings.previewWidth",
+        "sequenceSettings.previewHeight",
+        "sequenceSettings.maxRenderQuality",
+        "sequenceSettings.linearColor",
+        "sequenceSettings.tab.color",
+    ] {
+        assert!(!d.ids(present).is_empty(), "expected {present} in Sequence Settings");
     }
     d.click("sequenceSettings.cancel");
 }

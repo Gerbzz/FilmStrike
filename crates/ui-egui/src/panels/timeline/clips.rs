@@ -346,8 +346,9 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
     let body = face.name_band.union(face.picture);
     let w = body.width();
     let rate = seq.settings.frame_rate;
+    let split_face = face.picture.top() >= face.name_band.bottom() - 0.5;
     cx.clipped(visible, |cx| {
-        if tr.kind == TrackKind::Video && app.ui.timeline.show_thumbnails && w > 20.0 && it.enabled {
+        if split_face && tr.kind == TrackKind::Video && app.ui.timeline.show_thumbnails && w > 20.0 && it.enabled {
             thumbnails(app, cx, face, it, stored, rate, visible);
         }
         if tr.kind == TrackKind::Audio
@@ -362,7 +363,7 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         let axis = Axis::of(info.range, body);
         // fx badge as a crisp high-contrast pill in the bottom-right of the picture area, shifted clear
         // of any outgoing transition hatch so it never collides with clip titles or transitions.
-        if (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 48.0 && face.picture.height() >= 14.0 {
+        if split_face && (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 48.0 && face.picture.height() >= 14.0 {
             let pill_bg = Color32::from_rgba_unmultiplied(12, 16, 24, 215);
             let pill_fill = craft::theme::Rgba::from(pill_bg);
             let tone = fx_badge_ink(tokens, it.has_standard_effects(), pill_fill, sx.contrast());

@@ -237,7 +237,8 @@ pub(super) struct SequenceModel<'a> {
     view: TimeView,
     v_scroll: f32,
     a_scroll: f32,
-    compact_scale: f32,
+    compact_video_h: Option<f32>,
+    compact_audio_h: Option<f32>,
     actions: Vec<Vec<ct::TrackAction<'a>>>,
     /// How far the cuts under transitions may roll, read from the sequence once a pass.
     roll_limits: OnceCell<RollLimits<'a>>,
@@ -261,19 +262,43 @@ impl<'a> SequenceModel<'a> {
                 v
             })
             .collect();
-        SequenceModel { app, seq, storage, view: tv.time, v_scroll: tv.v_scroll, a_scroll: tv.a_scroll, compact_scale: 1.0, actions, roll_limits: OnceCell::new() }
+        SequenceModel {
+            app,
+            seq,
+            storage,
+            view: tv.time,
+            v_scroll: tv.v_scroll,
+            a_scroll: tv.a_scroll,
+            compact_video_h: None,
+            compact_audio_h: None,
+            actions,
+            roll_limits: OnceCell::new(),
+        }
     }
 
     /// Compresses rendered track heights proportionally on compact viewports (e.g. 1280×720) so
-    /// default 3V/3A tracks stay unclipped without mutating the user's saved track-height prefs.
-    pub(super) fn with_panel_height(mut self, height: f32) -> Self {
+    /// default 3V/3A tracks and the Mix row stay unclipped without mutating the user's saved prefs.
+    pub(super) fn with_panel_height(mut self, height: f32, effective_split: f32) -> Self {
         if height.is_finite() && height > 0.0 && height < 365.0 {
             let tv = &self.app.ui.timeline;
-            let lanes_budget = (height - 118.0).max(120.0);
-            let half = lanes_budget * 0.5;
-            let v_need = (self.seq.video_tracks.len().min(3) as f32 * tv.video_track_h).max(1.0);
-            let a_need = (self.seq.audio_tracks.len().min(3) as f32 * tv.audio_track_h).max(1.0);
-            self.compact_scale = (half / v_need).min(half / a_need).clamp(0.62, 1.0);
+            // Under TimelineLook::Video, the split divides the space between ruler-bottom and
+            // zoom-bar-top (excluding ~88 pt for toolbar + ruler + zoom bar), with ~30 pt at the
+            // bottom of the audio half reserved for the Mix row.
+            let body = (height - 88.0).max(120.0);
+            let split = effective_split.clamp(0.25, 0.75);
+            let v_room = (body * split - 4.0).max(60.0);
+            let a_room = (body * (1.0 - split) - 32.0).max(60.0);
+            let v_count = self.seq.video_tracks.len().clamp(1, 3) as f32;
+            let a_count = self.seq.audio_tracks.len().clamp(1, 3) as f32;
+            let min_h = if height < 340.0 { 22.0 } else { 28.0 };
+            let v_fit = (v_room / v_count).floor().clamp(min_h, tv.video_track_h);
+            let a_fit = (a_room / a_count).floor().clamp(min_h, tv.audio_track_h);
+            if v_fit < tv.video_track_h {
+                self.compact_video_h = Some(v_fit);
+            }
+            if a_fit < tv.audio_track_h {
+                self.compact_audio_h = Some(a_fit);
+            }
         }
         self
     }
@@ -401,8 +426,7 @@ impl ct::TimelineModel for SequenceModel<'_> {
                     let Some(tr) = self.seq.track(pid) else { continue };
                     let video = kind == CKind::Video;
                     let dest = if video { self.storage.video_dest } else { self.storage.audio_dest };
-                    let base_h = if video { tv.video_track_h } else { tv.audio_track_h };
-                    let track_h = if self.compact_scale < 1.0 { (base_h * self.compact_scale).max(28.0) } else { base_h };
+                    let track_h = if video { self.compact_video_h.unwrap_or(tv.video_track_h) } else { self.compact_audio_h.unwrap_or(tv.audio_track_h) };
                     TrackInfo {
                         id: row.id,
                         kind,
@@ -563,6 +587,11 @@ impl ct::TimelineModel for SequenceModel<'_> {
     }
 
     fn clip_line(&self, clip: ct::ClipId) -> Option<ct::ValueLineInfo<'_>> {
+        // On compact viewports where audio tracks compress below the clip name-band split height,
+        // omit the inline 0 dB line so it never strikes through clip titles.
+        if self.compact_audio_h.is_some_and(|h| h < 28.0) {
+            return None;
+        }
         let slot = self.storage.index.audio.get(&clip.0)?;
         let make = || {
             let item = self.seq.audio_tracks.get(slot.track)?.items.get(slot.item)?;

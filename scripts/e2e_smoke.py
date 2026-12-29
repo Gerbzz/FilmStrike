@@ -271,9 +271,26 @@ def run_suite(args: argparse.Namespace) -> None:
                 "app.settings.color",
                 "app.settings.plugins",
                 "mediaBrowser.menu.newPanel",
+                "mediaBrowser.menu.createFolderForImportedProjects",
+                "mediaBrowser.menu.allowDuplicateMedia",
             ]
             for fid in forbidden_menu_ids:
                 assert_true(fid not in menu_ids, f"Dead/removed menu item still present: {fid}")
+
+            # Help > System Compatibility Report must report FilmStrike (zero FilmCraft leak)
+            report_data = client.exec("help.systemReport")
+            assert_true(
+                str(report_data.get("app", "")).startswith("FilmStrike "),
+                f"help.systemReport leaked non-FilmStrike app name: {report_data.get('app')!r}",
+            )
+            client.menu_invoke("help.systemCompatibilityReport")
+            client.wait_frames(4)
+            report_els = client.elements("systemReport.")
+            report_blob = json.dumps(report_els, ensure_ascii=False)
+            assert_true("FilmStrike" in report_blob, f"System Compatibility Report missing FilmStrike: {report_blob}")
+            assert_true("FilmCraft" not in report_blob, f"System Compatibility Report leaked FilmCraft: {report_blob}")
+            client.ok("ui.click", {"id": "systemReport.ok"})
+            client.wait_frames(3)
 
             # Check brand & OS copy across every menu item
             for m in menus:
@@ -332,6 +349,22 @@ def run_suite(args: argparse.Namespace) -> None:
             except ControlError:
                 pass
             client.wait_frames(6)
+            # Verify 9th tool slot (Type) and track A3 stay visible & unclipped at 1280x720
+            tools_panel = next((e for e in client.elements("panel.Tools") if e.get("id") == "panel.Tools"), None)
+            type_tool = next((e for e in client.elements("tools.Type") if e.get("id") == "tools.Type"), None)
+            assert_true(tools_panel is not None and type_tool is not None, "tools.Type missing at 1280x720")
+            tp_r, tt_r = tools_panel["rect"], type_tool["rect"]
+            assert_true(
+                tt_r[1] + tt_r[3] <= tp_r[1] + tp_r[3] + 1.0,
+                f"tools.Type clipped below Tools panel at 1280x720: type={tt_r}, panel={tp_r}",
+            )
+            a3_row = next((e for e in client.elements("timeline.track.A3") if e.get("id") == "timeline.track.A3"), None)
+            mix_row = next((e for e in client.elements("timeline.mix.") if e.get("id") == "timeline.mix.volume"), None)
+            assert_true(a3_row is not None and mix_row is not None, "timeline.track.A3 missing at 1280x720")
+            assert_true(
+                a3_row["rect"][1] + a3_row["rect"][3] <= mix_row["rect"][1] + 2.0,
+                f"timeline.track.A3 clipped by Mix row at 1280x720: a3={a3_row['rect']}, mix={mix_row['rect']}",
+            )
             captured.append(client.screenshot(shots_dir / "04-editing-compact-1280x720.png"))
 
             # Restore 1600x980
@@ -510,6 +543,31 @@ def run_suite(args: argparse.Namespace) -> None:
             client.ok("ui.click", {"id": "settings.cancel"})
             client.wait_frames(3)
 
+            # Sequence Settings: zero disabled preview stubs, zero maxBitDepth, zero dead VR Properties tab
+            client.menu_invoke("sequence.settings")
+            client.wait_frames(5)
+            seq_ids = {e.get("id") for e in client.elements("sequenceSettings.")}
+            for dead_seq in (
+                "sequenceSettings.tab.vr",
+                "sequenceSettings.configurePreview",
+                "sequenceSettings.resetPreviewSize",
+                "sequenceSettings.maxBitDepth",
+            ):
+                assert_true(dead_seq not in seq_ids, f"Dead Sequence Settings control still present: {dead_seq}")
+            client.ok("ui.click", {"id": "sequenceSettings.cancel"})
+            client.wait_frames(3)
+
+            # Project Settings: zero no-op DV/HDV Capture Format dropdown
+            client.menu_invoke("file.projectSettings.general")
+            client.wait_frames(5)
+            proj_ids = {e.get("id") for e in client.elements("projectSettings.")}
+            assert_true(
+                "projectSettings.captureFormat" not in proj_ids,
+                "Dead Project Settings captureFormat control still present",
+            )
+            client.ok("ui.click", {"id": "projectSettings.cancel"})
+            client.wait_frames(3)
+
         check_step("4. Preferences Zero-Unwired Controls Audit", step_preferences_audit, results)
 
         # ------------------------------------------------------------------
@@ -535,6 +593,7 @@ def run_suite(args: argparse.Namespace) -> None:
             assert_true("marquee" not in status_export.lower(), f"Timeline tool hint leaked onto Export: {status_export}")
             assert_true(not client.has("export.destination"), "Fake selectable Destinations list still exists")
             assert_true(client.has("export.destination.mediaFile"), "Destination summary missing in Export mode")
+            assert_true(not client.has("export.video.maxDepth"), "No-op 'Render at Maximum Depth' checkbox still rendered")
             captured.append(client.screenshot(shots_dir / "08-export-darkest.png"))
 
         check_step("5. Mode Isolation (Import/Export Chrome & Status Bar)", step_mode_isolation_and_export_ui, results)

@@ -833,7 +833,7 @@ fn video_section(ui: &mut egui::Ui, s: &mut ExportSettings, seq_w: u32, seq_h: u
         });
     });
     // a check box row of a form starts in the control column on its own
-    Checkbox::new(Bind::bound(&mut s.render_at_max_depth)).label(tl!("Render at Maximum Depth")).automation_key("export.video.maxDepth").show(ui);
+    // (FilmStrike always composites in 32-bit float linear, so no separate max-depth toggle is exposed.)
     Checkbox::new(Bind::bound(&mut s.max_render_quality)).label(tl!("Use Maximum Render Quality")).automation_key("export.video.maxQuality").show(ui);
 }
 

@@ -44,7 +44,7 @@ pub(crate) fn open(app: &mut FilmcraftApp, ctx: &egui::Context, menu_id: &str) -
     let scratch = filmcraft_engine::project_tools::scratch_paths(&app.session);
     let ingest = serde_json::to_value(&settings.ingest).unwrap_or_default();
     let mut fields = DialogFields::new();
-    for key in ["renderer", "videoDisplay", "audioDisplay", "captureFormat"] {
+    for key in ["renderer", "videoDisplay", "audioDisplay"] {
         fields.set(key, general[key].as_str().unwrap_or_default());
     }
     for key in ["titleSafe", "actionSafe"] {
@@ -99,8 +99,6 @@ pub(crate) fn open(app: &mut FilmcraftApp, ctx: &egui::Context, menu_id: &str) -
                 vec![("Audio Samples".into(), tl!("Audio Samples").into()), ("Milliseconds".into(), tl!("Milliseconds").into())],
                 &general["audioDisplay"],
             ),
-            Param::section(tl!("Capture")),
-            choice("captureFormat", tl!("Capture Format"), pairs(&[("DV", tl!("DV")), ("HDV", tl!("HDV"))]), &general["captureFormat"]),
             Param::section(tl!("Action and Title Safe Areas")),
         ];
         for (name, label) in [("titleSafe", tl!("Title Safe Area")), ("actionSafe", tl!("Action Safe Area"))] {
@@ -234,7 +232,7 @@ impl FormOwner for ProjectSettingsForm {
             }
             let mut general = json!({"renderer": text("renderer"),
                 "audioDisplay": if text("audioDisplay") == "Milliseconds" { "milliseconds" } else { "samples" },
-                "captureFormat": text("captureFormat"), "titleSafe": [fields.number("titleSafe.horizontal"), fields.number("titleSafe.vertical")],
+                "titleSafe": [fields.number("titleSafe.horizontal"), fields.number("titleSafe.vertical")],
                 "actionSafe": [fields.number("actionSafe.horizontal"), fields.number("actionSafe.vertical")]});
             // Accepting unrelated settings must not copy a sequence override into the project.
             if display_changed {

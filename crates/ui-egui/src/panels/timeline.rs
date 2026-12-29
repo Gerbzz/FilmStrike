@@ -274,8 +274,12 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let storage = model::Storage::new(app, seq);
     let (output, (view, v_scroll, a_scroll)) = {
         let shared: &FilmcraftApp = app;
-        let mut model = model::SequenceModel::new(shared, seq, &storage).with_panel_height(rect.height());
         let tv = &shared.ui.timeline;
+        // On compact viewports (e.g. 1280x720), shift the default 50/50 divider slightly upward so
+        // the Mix row inside the audio half leaves balanced room for V1-V3 and A1-A3 without
+        // mutating the user's saved `tv.split` preference.
+        let effective_split = if rect.height() < 340.0 && (tv.split - 0.5).abs() < 0.01 { 0.42 } else { tv.split };
+        let mut model = model::SequenceModel::new(shared, seq, &storage).with_panel_height(rect.height(), effective_split);
         let prefs = &shared.session.prefs;
         let follow = match prefs.timeline.auto_scroll.as_str() {
             _ if !tv.follow => FollowMode::None,
@@ -310,7 +314,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
                     .no_modifier_trims(prefs.trim.selection_tool_roll_ripple)
                     .follow(follow, shared.playback.playing)
                     .header_width(ColumnWidth::Fixed(tv.header_w))
-                    .divider(tv.split)
+                    .divider(effective_split)
                     .content(move |cx, face, visible, info| clips::paint(shared, cx, face, visible, info))
                     .wheel_scroll(wheel)
                     .toolbar_lead(move |ui: &mut egui::Ui| vec![toolbar::nest(ui, nest_on)])

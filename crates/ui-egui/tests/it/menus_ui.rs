@@ -126,6 +126,10 @@ fn menu_items_toggles_and_help() {
     // System Compatibility Report
     assert_eq!(d.menu("help.systemCompatibilityReport")["dialog"], "systemReport");
     assert!(d.has("systemReport.ok"));
+    let report_app = d.find_element("systemReport.app").expect("System Compatibility Report app line");
+    let report_blob = report_app.to_string();
+    assert!(report_blob.contains("FilmStrike"), "expected FilmStrike in report: {report_blob}");
+    assert!(!report_blob.contains("FilmCraft"), "FilmCraft leaked into report: {report_blob}");
     d.click("systemReport.ok");
     assert!(!d.dialog_open());
     // Reveal Log Files writes this session's log and reveals it
@@ -424,9 +428,10 @@ fn project_settings_dialog() {
         assert!(d.has(id), "{id}");
     }
     d.click("projectSettings.tab.general");
-    for id in ["projectSettings.renderer", "projectSettings.videoDisplay", "projectSettings.titleSafe.horizontal", "projectSettings.captureFormat"] {
+    for id in ["projectSettings.renderer", "projectSettings.videoDisplay", "projectSettings.titleSafe.horizontal"] {
         assert!(d.has(id), "{id}");
     }
+    assert!(!d.has("projectSettings.captureFormat"), "no-op DV/HDV captureFormat control must be omitted");
     d.ok(
         "ui.dialog.set",
         json!({"dialog": "top", "fields": [{"field": "titleSafe.horizontal", "value": 15.0}, {"field": "titleSafe.vertical", "value": 12.0}, {"field": "renderer", "value": filmcraft_engine::project_tools::RENDERER_SOFTWARE}, {"field": "scratch.captured", "value": "/tmp/fc-captured"}]}),

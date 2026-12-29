@@ -151,7 +151,7 @@ impl FilmcraftApp {
                     if id == "file.saveCopy" { format!("{} copy.fcproj", self.session.project.name) } else { format!("{}.fcproj", self.session.project.name) };
                 let cmd = if id == "file.saveCopy" { "file.saveCopy" } else { "file.saveAs" };
                 let request =
-                    PickRequest::save("project").filter(tl!("FilmCraft Project"), &["fcproj"]).file_name(suggested).suggested_extension("fcproj").save_as(true);
+                    PickRequest::save("project").filter(tl!("FilmStrike Project"), &["fcproj"]).file_name(suggested).suggested_extension("fcproj").save_as(true);
                 self.pick_save(ctx, request, "/projects", move |app, picked| {
                     let Some(path) = picked_paths(&picked).into_iter().next() else { return };
                     let r = app.session.execute(cmd, json!({"path": path})).map_err(|e| e.to_string());
@@ -165,7 +165,7 @@ impl FilmcraftApp {
             "file.open" => {
                 // where the system's type database lacks `.fcproj`, "All files" keeps saved projects reachable
                 // By reference: a browser answers with the file's handle, which opens like a dropped project.
-                let request = PickRequest::open("project").filter(tl!("FilmCraft Project"), &["fcproj"]).filter(tl!("All files"), &["*"]).by_reference();
+                let request = PickRequest::open("project").filter(tl!("FilmStrike Project"), &["fcproj"]).filter(tl!("All files"), &["*"]).by_reference();
                 let ctx = ctx.clone();
                 self.pick_by_reference(
                     request,

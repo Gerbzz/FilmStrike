@@ -33,7 +33,7 @@ fn options() -> Options {
         o.conflicts = ConflictMode::Steal;
         // Production's preset row offered no summary.
         o.summary = false;
-        o.import_formats = vec![Format::new("filmcraft", "FilmCraft shortcuts", &["json"]), Format::new("premiere", "Premiere Pro shortcuts", &["kys"])];
+        o.import_formats = vec![Format::new("filmcraft", "FilmStrike shortcuts", &["json"]), Format::new("premiere", "Premiere Pro shortcuts", &["kys"])];
         // An edit in the dialog follows the twin and copy rules of `shortcuts.set` and `shortcuts.clear`.
         o.after_edit = Some(Box::new(filmcraft_engine::shortcuts::follow_twins_after_edit));
     })
@@ -81,7 +81,7 @@ pub(crate) fn poll(app: &mut FilmcraftApp, ctx: &egui::Context) {
             }
             Outcome::Export { name, json, .. } => {
                 let request = PickRequest::save("shortcuts")
-                    .title(tl!("FilmCraft shortcuts"))
+                    .title(tl!("FilmStrike shortcuts"))
                     .file_name(format!("{name}.json"))
                     .suggested_extension("json")
                     .filter("JSON", &["json"]);

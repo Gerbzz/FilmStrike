@@ -93,22 +93,19 @@ pub(crate) fn wordmark() -> AboutImage {
     crate::brand::about_wordmark()
 }
 
-/// The name, version and links the dialog shows: the ArtCraft Discord first and accented, then
-/// the websites and the source links, then the licence line.
+/// The name, version and links the dialog shows.
 pub(crate) fn info() -> AboutInfo {
     let globe = || IconId::new("globe");
     let code = || IconId::new("code");
     AboutInfo::new(
         crate::os_window::name(),
-        tl!("A clean-room, pure-Rust non-linear video editor. Part of the ArtCraft family.").to_owned(),
+        tl!("A clean-room, pure-Rust non-linear video editor.").to_owned(),
         crate::os_window::display_version(),
     )
     .mark(wordmark())
-    .community(AboutLink::new(tl!("Join the ArtCraft Discord").to_owned(), links::DISCORD).icon(IconId::new("chat")))
     .links([
-        AboutLink::new("getartcraft.com", links::WEBSITE).icon(globe()),
-        AboutLink::new(tl!("FilmCraft on getartcraft.com").to_owned(), links::APP_PAGE).icon(globe()),
-        AboutLink::new(tl!("Source code on GitHub").to_owned(), links::GITHUB).icon(code()),
+        AboutLink::new(tl!("FilmStrike Website").to_owned(), links::WEBSITE).icon(globe()),
+        AboutLink::new(tl!("FilmStrike on GitHub").to_owned(), links::GITHUB).icon(code()),
         AboutLink::new(tl!("Report an issue").to_owned(), links::ISSUES).icon(code()),
     ])
     .built_with(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).").to_owned())

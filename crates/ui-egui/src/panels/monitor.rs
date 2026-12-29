@@ -451,8 +451,9 @@ fn picture_canvas(app: &mut FilmcraftApp, ui: &mut egui::Ui, picture: PicturePas
 }
 
 fn reference_bar(app: &mut FilmcraftApp, ui: &mut egui::Ui, rate: filmcraft_time::FrameRate, drop_frame: bool, display: TimeDisplay) {
+    use craft::behavior::IconId;
     use craft::ui::bars::{Bar, BarKind};
-    use craft::ui::buttons::Button;
+    use craft::ui::buttons::{Button, IconButton};
 
     let reference = Tick(app.ui.program.compare_ref.unwrap_or(app.session.playhead().0));
     let tc = format_time(reference, rate, drop_frame, display, 48_000);
@@ -461,10 +462,24 @@ fn reference_bar(app: &mut FilmcraftApp, ui: &mut egui::Ui, rate: filmcraft_time
     let app = std::cell::RefCell::new(app);
     Bar::new(tl!("Reference"), BarKind::Status)
         .trailing(|ui, _| {
-            if Button::new("◀").variant(filled).tooltip(tl!("Reference: previous frame")).automation_key("program.compare.prev").show(ui).clicked() {
+            if IconButton::new(IconId::new("chevron_left"))
+                .label(tl!("Reference: previous frame").to_string())
+                .variant(filled)
+                .tooltip(tl!("Reference: previous frame"))
+                .automation_key("program.compare.prev")
+                .show(ui)
+                .clicked()
+            {
                 app.borrow_mut().ui.program.compare_ref = Some((reference - rate.frame_duration()).max(Tick::ZERO).0);
             }
-            if Button::new("▶").variant(filled).tooltip(tl!("Reference: next frame")).automation_key("program.compare.next").show(ui).clicked() {
+            if IconButton::new(IconId::new("chevron_right"))
+                .label(tl!("Reference: next frame").to_string())
+                .variant(filled)
+                .tooltip(tl!("Reference: next frame"))
+                .automation_key("program.compare.next")
+                .show(ui)
+                .clicked()
+            {
                 app.borrow_mut().ui.program.compare_ref = Some((reference + rate.frame_duration()).0);
             }
             let set = Button::new(tl!("Set"))
@@ -552,12 +567,17 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
     let (target, frame_size, rate, time, duration, drop_frame, mark_in, mark_out, name) = match which {
         Which::Program => {
             let Some(seq_id) = app.session.state.active_sequence else {
-                empty_monitor(ui, rect, tl!("(no sequences)"));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                let action = craft::ui::notices::NoticeAction::new(tl!("New Sequence…")).part("newSequence");
+                if super::empty_state(tl!("No active sequence")).automation_key("program.empty").action(action).show(&mut child).action == Some(0) {
+                    let ctx = ui.ctx().clone();
+                    let _ = crate::menus::invoke(app, &ctx, "file.newSequence", json!({}));
+                }
                 return;
             };
             // A damaged project can name an active sequence that no longer exists.
             let Some(q) = app.session.active_sequence() else {
-                empty_monitor(ui, rect, tl!("(no sequences)"));
+                empty_monitor(ui, rect, tl!("No active sequence"));
                 return;
             };
             (
@@ -574,7 +594,27 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         }
         Which::Source => {
             let Some(item) = app.session.state.source_item else {
-                empty_monitor(ui, rect, tl!("(no clips)"));
+                let first_media = app
+                    .session
+                    .project
+                    .items
+                    .values()
+                    .find(|it| matches!(it.kind, ItemKind::Media(_) | ItemKind::Subclip { .. }))
+                    .map(|it| it.id);
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                if let Some(first_id) = first_media {
+                    let action = craft::ui::notices::NoticeAction::new(tl!("Open First Clip")).part("openFirst");
+                    if super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(&mut child).action == Some(0)
+                        && let Err(err) = app.session.execute("source.open", json!({"item": first_id.0}))
+                    {
+                        app.ui.status = err.to_string();
+                    }
+                } else {
+                    let action = craft::ui::notices::NoticeAction::new(tl!("Import Media…")).part("import");
+                    if super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(&mut child).action == Some(0) {
+                        app.set_mode(crate::state::Mode::Import);
+                    }
+                }
                 return;
             };
             let Some(pi) = app.session.project.item(item) else { return };

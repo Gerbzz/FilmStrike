@@ -653,9 +653,12 @@ fn video_section(ui: &mut egui::Ui, s: &mut ExportSettings, seq_w: u32, seq_h: u
             }
             Field::new(tl!("Key Frame Distance")).enabled(hevc || !s.h264_intra_only).show(ui, |ui, _| {
                 Row::new().show(ui, |ui, _| {
-                    // production's check box has no text of its own: the field's label names it
-                    if let Some(on) =
-                        Checkbox::new(Bind::given(s.keyframe_distance.is_some())).automation_key("export.video.keyframeOn").show(ui).value().copied()
+                    if let Some(on) = Checkbox::new(Bind::given(s.keyframe_distance.is_some()))
+                        .label(tl!("Set custom key frame distance"))
+                        .automation_key("export.video.keyframeOn")
+                        .show(ui)
+                        .value()
+                        .copied()
                     {
                         s.keyframe_distance = on.then_some(48);
                     }

@@ -217,7 +217,21 @@ pub fn properties_panel(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::R
     let clips = selected_clips(app);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("props-clip"));
     let Some((clip, it, kind)) = clips.first().cloned() else {
-        crate::panels::empty_state(tl!("Select a clip to see its properties")).show(&mut child);
+        let first_clip = app.session.active_sequence().and_then(|seq| {
+            seq.video_tracks
+                .iter()
+                .chain(seq.audio_tracks.iter())
+                .find_map(|tr| tr.items.first().map(|it| it.id))
+        });
+        let notice = crate::panels::empty_state(tl!("Select a clip on the timeline to inspect its properties.")).automation_key("properties.empty");
+        if let Some(first_id) = first_clip {
+            let action = craft::ui::notices::NoticeAction::new(tl!("Select First Clip")).part("selectFirst");
+            if notice.action(action).show(&mut child).action == Some(0) {
+                command(app, "timeline.select", json!({"clips": [first_id.0]}));
+            }
+        } else {
+            notice.show(&mut child);
+        }
         return;
     };
     let ph = app.session.playhead();

@@ -675,9 +675,8 @@ fn saving_the_project_says_where_in_the_status_bar() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The header lays out as production's: the menus follow the Import / Edit / Export tabs at the
-/// bar's start, and the document title shows in the gap between the menus and the end controls.
-/// A mode tab strip that fills the row pushed the menus toward the end and left the title no room.
+/// The title bar carries the mode tabs, centered project title, and right-side workspace/quick controls,
+/// while the menu bar sits cleanly on its own slim bar directly below it (eliminating titlebar crowding).
 #[test]
 #[cfg_attr(target_os = "macos", ignore = "macOS shows the menus in the system menu bar, not in the window")]
 fn the_menus_follow_the_mode_tabs_and_the_title_sits_between_them_and_the_end() {
@@ -685,21 +684,18 @@ fn the_menus_follow_the_mode_tabs_and_the_title_sits_between_them_and_the_end() 
     let mut d = Driver::new();
     let export = egui_rect(d.expect_rect("header.mode.export"));
     let file = egui_rect(d.expect_rect("menu.File"));
-    let help = egui_rect(d.expect_rect("menu.Help"));
-    let discord = egui_rect(d.expect_rect("header.discord"));
-    assert!(file.left() >= export.right(), "File {file:?} comes after Export {export:?}");
-    assert!(file.left() - export.right() < file.width(), "File {file:?} follows Export {export:?} with no room between");
+    let workspace = egui_rect(d.expect_rect("header.workspaceName"));
+    assert!(file.top() >= export.bottom() - 2.0, "Menu bar File {file:?} sits below the title bar {export:?}");
     let name = d.app().session.project.name.clone();
     let shown = if d.app().session.is_dirty() { format!("{name} - Edited") } else { name };
     use egui_kittest::kittest::Queryable as _;
-    // The bar itself is named with the title too; the title's text is the narrower node.
     let title = d
         .harness
         .query_all_by_label(&shown)
         .map(|node| node.rect())
         .min_by(|a, b| a.width().total_cmp(&b.width()))
         .unwrap_or_else(|| panic!("the title {shown} shows apart from the bar"));
-    assert!(title.left() >= help.right() && title.right() <= discord.left(), "the title {title:?} lies between Help {help:?} and Discord {discord:?}");
+    assert!(title.left() >= export.right() && title.right() <= workspace.left(), "the title {title:?} lies between Export {export:?} and Workspace {workspace:?}");
 }
 
 /// Undo and Copy invoked as menu commands while a text field has the keyboard (the Project search) go to the field,
@@ -738,18 +734,28 @@ fn window_panel_rows_show_whether_the_panel_is_open() {
     assert_eq!(checked(&mut d), json!(false));
 }
 
-/// The header's Export tab and Progress button stop Program and Source playback before Export, which only previews.
+/// The header's Export tab stops playback before Export; Progress bell opens its popover without hijacking mode,
+/// and clicking "Export Queue" inside the Progress popover cleanly transitions to Export and stops playback.
 #[test]
 fn the_export_tab_and_progress_button_stop_playback() {
-    for control in ["header.mode.export", "header.notifications"] {
-        let mut d = Driver::new();
-        d.app().play(1.0);
-        assert!(d.app().playback.playing, "the premise: Program plays");
-        d.click(control);
-        d.frames(2);
-        assert_eq!(d.app().ui.mode, filmcraft_ui_egui::state::Mode::Export, "{control} enters Export");
-        assert!(!d.app().playback.playing && !d.app().source_playback.clock.playing, "{control} stopped playback");
-    }
+    let mut d = Driver::new();
+    d.app().play(1.0);
+    assert!(d.app().playback.playing, "the premise: Program plays");
+    d.click("header.mode.export");
+    d.frames(2);
+    assert_eq!(d.app().ui.mode, filmcraft_ui_egui::state::Mode::Export, "header.mode.export enters Export");
+    assert!(!d.app().playback.playing && !d.app().source_playback.clock.playing, "header.mode.export stopped playback");
+
+    let mut d = Driver::new();
+    d.app().play(1.0);
+    d.click("header.notifications");
+    d.frames(2);
+    assert_eq!(d.app().ui.mode, filmcraft_ui_egui::state::Mode::Edit, "Progress bell opens popover without leaving Edit");
+    assert!(d.has("progressPopover.openExport"), "Progress popover offers Export Queue jump");
+    d.click("progressPopover.openExport");
+    d.frames(2);
+    assert_eq!(d.app().ui.mode, filmcraft_ui_egui::state::Mode::Export, "Export Queue button enters Export");
+    assert!(!d.app().playback.playing && !d.app().source_playback.clock.playing, "Export Queue stopped playback");
 }
 
 /// In a translated interface, Find's marker Color list names the preset colours as the marker menu
@@ -777,4 +783,73 @@ fn find_dialog_marker_colors_are_translated_and_search_by_their_stable_name() {
     let seq = s.state.active_sequence.unwrap();
     let start = s.project.sequence(seq).unwrap().markers.iter().find(|m| m.id.0 == marker).unwrap().start;
     assert_eq!(s.playhead(), start, "the Cerulean marker is found, not the Rose one before it");
+}
+
+/// Header Volume popover controls the real sequence Mix volume lane (including DSP mute/unmute
+/// and unity reset), Command Palette opens via header.search without hijacking to Effects,
+/// and Preferences exposes zero unwired placeholder categories/controls.
+#[test]
+fn header_volume_palette_and_zero_dead_controls_contract() {
+    let mut d = Driver::new();
+    // Master Volume popover opens and mutes/unmutes the real Mix DSP lane
+    d.click("header.volume");
+    d.frames(3);
+    assert!(d.has("masterVolume.level"), "Master Volume slider is visible");
+    assert!(d.has("masterVolume.mute"), "Master Volume mute button is visible");
+    let mix_db = |d: &mut Driver| -> f64 {
+        let info = d.exec("mixer.inspect", json!({}));
+        info["strips"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["ref"] == "Mix")
+            .unwrap()["volumeDb"]
+            .as_f64()
+            .unwrap()
+    };
+    d.click("masterVolume.mute");
+    d.frames(2);
+    let muted_db = mix_db(&mut d);
+    assert!(muted_db <= -95.0, "Master mute must drop Mix volume to silence (-96 dB), got {muted_db}");
+    d.click("masterVolume.mute");
+    d.frames(2);
+    let restored_db = mix_db(&mut d);
+    assert!(restored_db.abs() < 0.25, "Master unmute must restore ~0.0 dB, got {restored_db}");
+    d.ok("ui.key", json!({"key": "Escape"}));
+    d.frames(2);
+
+    // Header Search opens global Command Palette instead of jumping to Effects
+    let before_panel = d.app().ui.focused;
+    d.click("header.search");
+    d.frames(3);
+    assert!(d.app().ui.command_palette_open, "header.search opens Command Palette");
+    assert_eq!(d.app().ui.focused, before_panel, "Command Palette does not hijack focused panel");
+    d.ok("ui.key", json!({"key": "Escape"}));
+    d.frames(2);
+    assert!(!d.app().ui.command_palette_open, "Escape closes Command Palette");
+
+    // No dead chrome in menus or default workspaces
+    let menus = d.ok("ui.menu.list", json!({}));
+    let ids: Vec<&str> = menus.as_array().unwrap().iter().filter_map(|m| m["id"].as_str()).collect();
+    for removed in [
+        "help.discord",
+        "help.appPage",
+        "window.panel.Libraries",
+        "window.workspace.learning",
+        "window.workspace.review",
+        "app.settings.color",
+        "app.settings.plugins",
+    ] {
+        assert!(!ids.contains(&removed), "dead menu item must be absent: {removed}");
+    }
+    assert!(!d.app().ui.dock.contains(&filmcraft_ui_egui::dock::PanelKind::Libraries));
+
+    // Mode isolation: Export and Import hide the Edit workspace switcher and drop the timeline marquee hint
+    for mode in ["import", "export"] {
+        d.ok("ui.set", json!({"mode": mode}));
+        d.frames(3);
+        assert!(!d.has("header.workspaceName"), "Workspace switcher must not leak into {mode} mode");
+        let status = d.find_element("status.text").and_then(|e| e["label"].as_str().map(str::to_owned)).unwrap_or_default();
+        assert!(!status.to_lowercase().contains("marquee"), "Timeline hint leaked into {mode}: {status}");
+    }
 }

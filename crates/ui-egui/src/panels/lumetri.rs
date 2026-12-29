@@ -15,6 +15,13 @@ use serde_json::{Value, json};
 
 use crate::FilmcraftApp;
 
+/// Perceptual color-science endpoints for White Balance slider ramps (cool blue -> warm amber,
+/// green -> magenta). These represent physical Kelvin/tint axes rather than UI theme chrome.
+const TEMP_COOL_KELVIN: Color32 = Color32::from_rgb(70, 120, 230);
+const TEMP_WARM_KELVIN: Color32 = Color32::from_rgb(240, 150, 50);
+const TINT_GREEN_STOP: Color32 = Color32::from_rgb(60, 190, 80);
+const TINT_MAGENTA_STOP: Color32 = Color32::from_rgb(220, 70, 200);
+
 fn selected(app: &FilmcraftApp) -> Option<(ClipId, filmcraft_project::TrackItem)> {
     let seq = app.session.active_sequence()?;
     app.session.state.selection.iter().find_map(|c| {
@@ -64,10 +71,26 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     use craft::ui::primitives::IconSpec;
 
     let Some((clip, it)) = selected(app) else {
-        craft::ui::notices::Notice::new(craft::theme::variant::Tone::Neutral, tl!("(no clip selected)"))
-            .layout(craft::ui::notices::NoticeLayout::Centred)
-            .sizing(craft::ui::contract::Sizing::Fill)
-            .show(ui);
+        let first_video = app.session.active_sequence().and_then(|seq| {
+            seq.video_tracks.iter().find_map(|tr| tr.items.first().map(|it| it.id))
+        });
+        let notice = craft::ui::notices::Notice::new(
+            craft::theme::variant::Tone::Neutral,
+            tl!("Select a video clip on the timeline to color grade."),
+        )
+        .layout(craft::ui::notices::NoticeLayout::Centred)
+        .sizing(craft::ui::contract::Sizing::Fill)
+        .automation_key("lumetri.empty");
+        if let Some(first_id) = first_video {
+            let action = craft::ui::notices::NoticeAction::new(tl!("Select First Video Clip")).part("selectFirst");
+            if notice.action(action).show(ui).action == Some(0)
+                && let Err(err) = app.session.execute("timeline.select", json!({"clips": [first_id.0]}))
+            {
+                app.ui.status = err.to_string();
+            }
+        } else {
+            notice.show(ui);
+        }
         return;
     };
     let Some(idx) = it.effects.iter().position(|e| e.effect == "lumetri") else {
@@ -432,10 +455,10 @@ fn param_slider(
     let value = e.param(id).map(|p| p.f64_at(mt)).unwrap_or(default);
     let stops: Vec<DataColor> = match grad {
         Some(Ramp::Temp) => {
-            (0..=24).map(|i| DataColor::new(lerp_col(Color32::from_rgb(70, 120, 230), Color32::from_rgb(240, 150, 50), i as f32 / 24.0))).collect()
+            (0..=24).map(|i| DataColor::new(lerp_col(TEMP_COOL_KELVIN, TEMP_WARM_KELVIN, i as f32 / 24.0))).collect()
         }
         Some(Ramp::Tint) => {
-            (0..=24).map(|i| DataColor::new(lerp_col(Color32::from_rgb(60, 190, 80), Color32::from_rgb(220, 70, 200), i as f32 / 24.0))).collect()
+            (0..=24).map(|i| DataColor::new(lerp_col(TINT_GREEN_STOP, TINT_MAGENTA_STOP, i as f32 / 24.0))).collect()
         }
         Some(Ramp::Hue) => (0..=24)
             .map(|i| {

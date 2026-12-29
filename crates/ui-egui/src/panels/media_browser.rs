@@ -91,7 +91,6 @@ pub(crate) const COMMANDS: &[(&str, &str)] = &[
     ("mediaBrowser.menu.editColumns", "Edit Columns…"),
     ("mediaBrowser.menu.importAsImageSequence", "Import as Image Sequence"),
     ("mediaBrowser.menu.hoverScrub", "Hover Scrub"),
-    ("mediaBrowser.menu.newPanel", "New Media Browser Panel"),
     ("mediaBrowser.menu.createFolderForImportedProjects", "Create Folder For Imported Projects"),
     ("mediaBrowser.menu.allowDuplicateMedia", "Allow Duplicate Media During Project Import"),
     ("mediaBrowser.menu.refresh", "Refresh"),
@@ -112,7 +111,6 @@ pub(crate) fn command_states(app: &FilmcraftApp, states: &mut craft::ui::runtime
     ] {
         states.set(CommandRef::new(id), CommandState::new().checked(checked));
     }
-    states.set(CommandRef::new("mediaBrowser.menu.newPanel"), CommandState::new().enabled(false));
     states.set(CommandRef::new("mediaBrowser.clearRecent"), CommandState::new().enabled(!prefs.recent.is_empty()));
     let selected = !app.session.browser.selection.is_empty();
     for id in ["mediaBrowser.import", "mediaBrowser.openInSource"] {
@@ -144,7 +142,6 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
         }
         "mediaBrowser.menu.addFavorite" => ("mediaBrowser.favorite", json!({"remove": false})),
         "mediaBrowser.menu.removeFavorite" => ("mediaBrowser.favorite", json!({"remove": true})),
-        "mediaBrowser.menu.newPanel" => return Some(Err("New Media Browser Panel is unavailable".into())),
         _ => return None,
     };
     Some(crate::menus::invoke(app, ctx, command, args))
@@ -191,7 +188,6 @@ pub(crate) fn panel_rows(app: &FilmcraftApp) -> Vec<craft::ui::menu::PanelRow> {
         row("editColumns", "mediaBrowser.menu.editColumns"),
         row("importAsImageSequence", "mediaBrowser.menu.importAsImageSequence"),
         row("hoverScrub", "mediaBrowser.menu.hoverScrub"),
-        row("newPanel", "mediaBrowser.menu.newPanel"),
         row("createFolderForImportedProjects", "mediaBrowser.menu.createFolderForImportedProjects"),
         row("allowDuplicateMedia", "mediaBrowser.menu.allowDuplicateMedia"),
         row("refresh", "mediaBrowser.menu.refresh"),

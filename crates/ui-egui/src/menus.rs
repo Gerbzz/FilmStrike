@@ -199,23 +199,20 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("mode.import", "Import", [], None),
     uic!("mode.edit", "Edit", [], None),
     uic!("mode.export", "Export", ["File", "Export"], Some("Cmd+M")),
-    uic!("help.discord", "Join the ArtCraft Discord…", ["Help"], None),
-    uic!("help.website", "ArtCraft Website", ["Help"], None),
-    uic!("help.appPage", "FilmCraft on getartcraft.com", ["Help"], None),
-    uic!("help.github", "FilmCraft on GitHub", ["Help"], None),
+    uic!("help.website", "FilmStrike Website", ["Help"], None),
+    uic!("help.github", "FilmStrike on GitHub", ["Help"], None),
     uic!("help.reportIssue", "Report an Issue…", ["Help"], None),
     uic!("help.revealLogFiles", "Reveal Log Files…", ["Help"], None),
     uic!("help.systemInfo", "System Info…", ["Help"], None),
     uic!("help.systemCompatibilityReport", "System Compatibility Report…", ["Help"], None),
     uic!("app.checkForUpdates", "Check for Updates…", ["Help"], None),
-    uic!("app.about", "About FilmCraft", ["Help"], None),
+    uic!("app.about", "About FilmStrike", ["Help"], None),
     uic!("app.keyboardShortcuts", "Keyboard Shortcuts…", ["Edit"], Some("Cmd+Alt+K")),
     uic!("app.settings.general", "General…", ["Edit", "Preferences"], Some("Cmd+,")),
     uic!("app.settings.appearance", "Appearance…", ["Edit", "Preferences"], None),
     uic!("app.settings.audio", "Audio…", ["Edit", "Preferences"], None),
     uic!("app.settings.audioHardware", "Audio Hardware…", ["Edit", "Preferences"], None),
     uic!("app.settings.autoSave", "Auto Save…", ["Edit", "Preferences"], None),
-    uic!("app.settings.color", "Color…", ["Edit", "Preferences"], None),
     uic!("app.settings.graphics", "Graphics…", ["Edit", "Preferences"], None),
     uic!("app.settings.labels", "Labels…", ["Edit", "Preferences"], None),
     uic!("app.settings.media", "Media…", ["Edit", "Preferences"], None),
@@ -223,7 +220,6 @@ pub const UI_COMMANDS: &[UiCommand] = &[
     uic!("app.settings.mediaCache", "Media Cache…", ["Edit", "Preferences"], None),
     uic!("app.settings.memory", "Memory…", ["Edit", "Preferences"], None),
     uic!("app.settings.playback", "Playback…", ["Edit", "Preferences"], None),
-    uic!("app.settings.plugins", "Plugins…", ["Edit", "Preferences"], None),
     uic!("app.settings.timeline", "Timeline…", ["Edit", "Preferences"], None),
     uic!("app.settings.trim", "Trim…", ["Edit", "Preferences"], None),
 ];
@@ -710,7 +706,7 @@ pub(crate) fn runs_without_project(id: &str) -> bool {
         "labels.",
     ];
     FILE.contains(&id)
-        || matches!(id, "mode.home" | "home.hideDemoProject" | "command.list" | "state.inspect" | "fonts.list")
+        || matches!(id, "mode.home" | "home.hideDemoProject" | "command.list" | "state.inspect" | "fonts.list" | "window.commandPalette")
         || PREFIXES.iter().any(|p| id.starts_with(p))
 }
 
@@ -1242,7 +1238,10 @@ fn route_command(
             return Ok(Value::Null);
         }
         "app.checkForUpdates" => {
-            let _ = crate::updates_ui::check(app);
+            if let Err(err) = crate::updates_ui::check(app) {
+                app.ui.status = err.clone();
+                return Err(err);
+            }
             return Ok(serde_json::Value::Null);
         }
         "app.about" => {

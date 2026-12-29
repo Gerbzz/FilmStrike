@@ -188,7 +188,7 @@ fn build_export(ctx: &egui::Context, name: String, controls: Vec<ExportControl>)
         );
         params.push(
             Param::custom("saveNote", "", |ui, _, _| {
-                Text::new(tl!("Saved as a FilmCraft graphics template (.fcgt) in your templates folder.").to_string())
+                Text::new(tl!("Saved as a FilmStrike graphics template (.fcgt) in your templates folder.").to_string())
                     .shade(craft::ui::display::Shade::Faint)
                     .show(ui)
             })
@@ -272,8 +272,8 @@ pub(crate) fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, param
     match id {
         "graphics.template.install" if params.get("path").is_none() => {
             let request = craft::host::PickRequest::open("graphicsTemplate")
-                .title(tl!("FilmCraft Graphics Template"))
-                .filter(tl!("FilmCraft Graphics Template"), &["fcgt"]);
+                .title(tl!("FilmStrike Graphics Template"))
+                .filter(tl!("FilmStrike Graphics Template"), &["fcgt"]);
             Some(app.pick(request, |app, picked| {
                 if let craft::host::Picked::Paths(paths) = picked
                     && let Some(path) = paths.first()

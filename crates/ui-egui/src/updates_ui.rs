@@ -158,12 +158,23 @@ impl FilmcraftApp {
         self.updates_rt.startup_check = on;
     }
 
-    /// Turn the updater off: a Nightly build is updated by ArtCraft Launcher, and offering stable
-    /// releases here would replace it with a different channel.
+    /// Turn the updater off: this build does not run an in-app self-updater.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn disable_updates(&mut self) {
         self.updates_rt.disabled = true;
         self.updates_rt.startup_check = false;
+    }
+
+    /// Whether in-app update checks are disabled for this build.
+    pub(crate) fn updates_disabled(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.updates_rt.disabled
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            true
+        }
     }
 }
 

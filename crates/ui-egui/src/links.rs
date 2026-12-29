@@ -1,7 +1,4 @@
-//! Community and project links (Help menu, About dialog, header Discord button, Home screen).
-//!
-//! FilmCraft is part of the ArtCraft family: the community lives on the ArtCraft Discord, every
-//! app has a page on the ArtCraft website and a public GitHub repository.
+//! Project and documentation links (Help menu, About dialog, Home screen) plus OS-native file-manager labels.
 
 use std::sync::Arc;
 
@@ -15,29 +12,45 @@ use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::text::SelectableText;
 
 /// The app's short name, used in the website and repository URLs.
-pub const APP: &str = "filmcraft";
+pub const APP: &str = "FilmStrike";
 
-/// The ArtCraft community Discord.
-pub const DISCORD: &str = "https://discord.gg/artcraft";
-/// The ArtCraft website.
-pub const WEBSITE: &str = "https://getartcraft.com";
-/// FilmCraft's page on the ArtCraft website.
-pub const APP_PAGE: &str = "https://getartcraft.com/apps/filmcraft";
-/// FilmCraft's source repository.
-pub const GITHUB: &str = "https://github.com/storytold/filmcraft";
-/// New issue on FilmCraft's repository.
-pub const ISSUES: &str = "https://github.com/storytold/filmcraft/issues";
+/// The FilmStrike project website.
+pub const WEBSITE: &str = "https://gerbzz.github.io/FilmStrike/";
+/// FilmStrike's source repository.
+pub const GITHUB: &str = "https://github.com/Gerbzz/FilmStrike";
+/// New issue on FilmStrike's repository.
+pub const ISSUES: &str = "https://github.com/Gerbzz/FilmStrike/issues";
 /// The Lined Script guide, which the Lined Script's help opens.
-pub const LINED_SCRIPT_HELP: &str = "https://github.com/storytold/filmcraft/blob/main/docs/lined-script.md";
+pub const LINED_SCRIPT_HELP: &str = "https://github.com/Gerbzz/FilmStrike/blob/main/docs/lined-script.md";
 
-/// (command id, label, url) for every link, in menu order.
-pub const ALL: [(&str, &str, &str); 5] = [
-    ("help.discord", "Join the ArtCraft Discord…", DISCORD),
-    ("help.website", "ArtCraft Website", WEBSITE),
-    ("help.appPage", "FilmCraft on getartcraft.com", APP_PAGE),
-    ("help.github", "FilmCraft on GitHub", GITHUB),
+/// (command id, label, url) for every project link, in menu order.
+pub const ALL: [(&str, &str, &str); 3] = [
+    ("help.website", "FilmStrike Website", WEBSITE),
+    ("help.github", "FilmStrike on GitHub", GITHUB),
     ("help.reportIssue", "Report an Issue…", ISSUES),
 ];
+
+/// OS-native label for revealing a file or folder in the desktop file manager.
+pub const fn reveal_in_file_manager_label() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "Reveal in File Explorer"
+    } else if cfg!(target_os = "macos") {
+        "Reveal in Finder"
+    } else {
+        "Show in File Manager"
+    }
+}
+
+/// OS-native label for revealing the project file in the desktop file manager.
+pub const fn reveal_project_label() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "Reveal Project in File Explorer…"
+    } else if cfg!(target_os = "macos") {
+        "Reveal Project in Finder…"
+    } else {
+        "Show Project in File Manager…"
+    }
+}
 
 /// A link the web browser couldn't open (`ui.failedLink`): the address and the reason.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -63,8 +76,8 @@ pub fn menu_hint(command: &str) -> Option<String> {
             "help.revealLogFiles" => tl!("Saves this session's log and shows it in your file manager."),
             "help.systemCompatibilityReport" => tl!("Shows a report on this computer."),
             "help.systemInfo" => tl!("Shows this computer's details to copy into a bug report."),
-            "app.about" => tl!("Shows the version, community links and credits in a FilmCraft window."),
-            "app.checkForUpdates" => tl!("Looks for a newer FilmCraft release and offers to update."),
+            "app.about" => tl!("Shows the version, project links and credits in a FilmStrike window."),
+            "app.checkForUpdates" => tl!("Looks for a newer FilmStrike release and offers to update."),
             _ => return None,
         }
         .to_string(),
@@ -164,11 +177,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_follow_the_artcraft_scheme() {
-        assert_eq!(APP_PAGE, format!("{WEBSITE}/apps/{APP}"));
-        assert_eq!(GITHUB, format!("https://github.com/storytold/{APP}"));
+    fn urls_follow_the_filmstrike_scheme() {
+        assert_eq!(GITHUB, format!("https://github.com/Gerbzz/{APP}"));
         assert!(ALL.iter().all(|(id, _, u)| id.starts_with("help.") && u.starts_with("https://")));
-        assert_eq!(url_for("help.discord"), Some(DISCORD));
+        assert!(ALL.iter().all(|(_, label, u)| !label.contains("ArtCraft") && !u.contains("artcraft") && !u.contains("storytold")));
+        assert_eq!(url_for("help.github"), Some(GITHUB));
         assert_eq!(url_for("help.nope"), None);
     }
 

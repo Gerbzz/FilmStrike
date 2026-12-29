@@ -270,15 +270,15 @@ pub(super) static CATEGORIES: &[Category] = &[
                 "Bins",
                 &[
                     f("general.binsDoubleClick", "Double-click", Kind::Choice(BIN_OPEN), false),
-                    f("general.binsCmdDoubleClick", "+ Cmd", Kind::Choice(BIN_OPEN), false),
-                    f("general.binsOptDoubleClick", "+ Opt", Kind::Choice(BIN_OPEN), false),
+                    f("general.binsCmdDoubleClick", if cfg!(target_os = "macos") { "+ Cmd" } else { "+ Ctrl" }, Kind::Choice(BIN_OPEN), false),
+                    f("general.binsOptDoubleClick", if cfg!(target_os = "macos") { "+ Opt" } else { "+ Alt" }, Kind::Choice(BIN_OPEN), false),
                 ],
             ),
             Row::Group(
                 "Projects",
                 &[
                     f("general.projectsDoubleClick", "Double-click", Kind::Choice(PROJECT_OPEN), false),
-                    f("general.projectsOptDoubleClick", "+ Opt", Kind::Choice(PROJECT_OPEN), false),
+                    f("general.projectsOptDoubleClick", if cfg!(target_os = "macos") { "+ Opt" } else { "+ Alt" }, Kind::Choice(PROJECT_OPEN), false),
                 ],
             ),
             b("general.showEventIndicator", "Show Event Indicator", false),
@@ -378,7 +378,7 @@ pub(super) static CATEGORIES: &[Category] = &[
                     b("autoSave.recoveryJournal", "Keep a recovery copy of unsaved changes", true),
                     sub("autoSave.recoveryIntervalSeconds", "Update it at least every", int(1.0, 600.0, "second(s)"), "autoSave.recoveryJournal", true),
                     Row::Note(
-                        "Changes are copied in the background a moment after each edit. If FilmCraft quits unexpectedly, they are offered the next time it starts.",
+                        "Changes are copied in the background a moment after each edit. If FilmStrike quits unexpectedly, they are offered the next time it starts.",
                     ),
                     Row::Custom("autoSaveStatus"),
                 ],
@@ -398,7 +398,7 @@ pub(super) static CATEGORIES: &[Category] = &[
                     f("color.hdrGraphicsWhite", "HDR Graphics White (Nits)", Kind::Choice(HDR_WHITE), false),
                 ],
             ),
-            Row::Note("For color management parameters, go to the Settings tab in the Color Grading panel."),
+            Row::Note("Working color space and sequence color management are configured in Sequence Settings."),
         ],
     },
     Category {
@@ -542,7 +542,7 @@ pub(super) static CATEGORIES: &[Category] = &[
                 ],
             ),
             Row::Note(
-                "The media cache holds render previews of unsaved projects and other files FilmCraft can recreate. Deleting them is always safe; FilmCraft rebuilds them as needed.",
+                "The media cache holds render previews of unsaved projects and other files FilmStrike can recreate. Deleting them is always safe; FilmStrike rebuilds them as needed.",
             ),
         ],
     },
@@ -572,7 +572,7 @@ pub(super) static CATEGORIES: &[Category] = &[
             b("playback.draftDecode", "Draft decoding at reduced playback resolution (H.264: faster, some frames less filtered)", true),
             f("playback.hardwareDecoding", "Hardware decoding", Kind::Choice(HW_DECODE), true),
             Row::Note(
-                "Hardware decoding: Auto uses the system's video decoder (VideoToolbox on macOS, Media Foundation on Windows, VA-API (H.264, HEVC and AV1) or NVDEC (H.264, HEVC and VP8) on Linux) for the streams it supports, and FilmCraft's own decoder for everything else or if the hardware fails. Media that is already open keeps its decoder until it is reopened.",
+                "Hardware decoding: Auto uses the system's video decoder (VideoToolbox on macOS, Media Foundation on Windows, VA-API (H.264, HEVC and AV1) or NVDEC (H.264, HEVC and VP8) on Linux) for the streams it supports, and FilmStrike's own decoder for everything else or if the hardware fails. Media that is already open keeps its decoder until it is reopened.",
             ),
         ],
     },
@@ -582,7 +582,7 @@ pub(super) static CATEGORIES: &[Category] = &[
         columns: Columns::Stacked,
         rows: &[
             Row::Group("Plugins", &[b("plugins.developerMode", "Enable developer mode", false)]),
-            Row::Note("No plugins are installed. Changes will take effect the next time you start FilmCraft."),
+            Row::Note("No plugins are installed. Changes will take effect the next time you start FilmStrike."),
         ],
     },
     Category {

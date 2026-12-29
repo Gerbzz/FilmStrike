@@ -215,10 +215,18 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::EssentialSound => essential_sound::show(app, ui),
         PanelKind::TextToSpeech => tts::show(app, ui),
         PanelKind::ProjectNotes => notes::show(app, ui),
-        other => {
-            let text = tlf!("{panel} — coming in a later milestone", panel = crate::i18n::I18N.t(crate::i18n::lang(), other.title()));
-            use craft::ui::contract::Show as _;
-            empty_state(text).show(ui);
+        PanelKind::Libraries => {
+            use craft::ui::contract::{Props as _, Show as _};
+            let action = craft::ui::notices::NoticeAction::new(tl!("Open Project Panel")).part("openProject");
+            if empty_state(tl!("Use the Project panel or Media Browser to organize and reuse assets."))
+                .automation_key("libraries.empty")
+                .action(action)
+                .show(ui)
+                .action
+                == Some(0)
+            {
+                app.show_panel(PanelKind::Project);
+            }
         }
     }
 }

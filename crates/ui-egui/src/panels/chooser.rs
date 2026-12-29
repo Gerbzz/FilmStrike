@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
+use craft::behavior::IconId;
 use craft::ui::list::{ListRow, TrailingFace, TrailingPart};
+use craft::ui::primitives::IconSpec;
 
 const UP: TrailingPart = TrailingPart::new(0);
 const DOWN: TrailingPart = TrailingPart::new(1);
@@ -17,10 +19,10 @@ pub(crate) fn order_parts<'a>(row: ListRow<'a>, at: usize, len: usize, up_key: i
     let (up, down) = move_allowed(at, len);
     // The first trailing part added is the outermost: Down at the end, Up before it, so they read up then down as
     // production's did.
-    row.trailing_part(DOWN, TrailingFace::Strong("▼".into()), tl!("Move down"))
+    row.trailing_part(DOWN, TrailingFace::Icon(IconSpec::svg(IconId::new("chevron_down"))), tl!("Move down"))
         .trailing_key(down_key)
         .part_enabled(DOWN, down)
-        .trailing_part(UP, TrailingFace::Strong("▲".into()), tl!("Move up"))
+        .trailing_part(UP, TrailingFace::Icon(IconSpec::svg(IconId::new("chevron_up"))), tl!("Move up"))
         .trailing_key(up_key)
         .part_enabled(UP, up)
 }

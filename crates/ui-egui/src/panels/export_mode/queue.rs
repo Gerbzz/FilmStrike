@@ -1,31 +1,13 @@
 use super::{CUSTOM, FilmcraftApp, Value, json};
-use craft::behavior::{DisplayOrder, EditEvent, ItemSource, Mixed, Selection};
+use craft::behavior::{EditEvent, Mixed};
 use craft::theme::TypeRole;
 use craft::timeline::ui::{RenderItemId, RenderQueueEvent, RenderQueueItem, RenderQueueList, RenderStatus};
-use craft::ui::contract::{Bind, Props as _, SelectMode, Show as _, ShowCollection as _};
-use craft::ui::display::Text;
-use craft::ui::list::{List, ListRow};
-
-struct Destination;
-impl DisplayOrder<u8> for Destination {
-    fn len(&self) -> usize {
-        1
-    }
-    fn key(&self, _: usize) -> u8 {
-        0
-    }
-}
-impl ItemSource<u8> for Destination {}
+use craft::ui::contract::{Bind, Props as _, Show as _};
+use craft::ui::display::{Shade, Text};
 
 pub(super) fn queue_column(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
-    Text::new(tl!("Destinations")).role(TypeRole::BodyStrong).show(ui);
-    let mut selected = Selection::single(0u8);
-    List::new(tl!("Destinations"))
-        .natural_height(true)
-        .select(SelectMode::Single)
-        .selection(Bind::bound(&mut selected))
-        .automation_key("export.destination")
-        .show_items(ui, &Destination, &mut |_, _| ListRow::new(tl!("Media File")).automation_key("export.destination.mediaFile"));
+    Text::new(tl!("Destination")).role(TypeRole::BodyStrong).show(ui);
+    Text::new(tl!("Media File (Local Disk)")).shade(Shade::Muted).automation_key("export.destination.mediaFile").show(ui);
 
     let values: Vec<Value> = app.session.execute("export.queue.list", json!({})).ok().and_then(|v| v["items"].as_array().cloned()).unwrap_or_default();
     let now = app.now();

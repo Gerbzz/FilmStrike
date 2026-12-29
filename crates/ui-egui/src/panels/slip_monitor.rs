@@ -71,7 +71,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         if side.is_null() {
             result = result.placeholder(tl!("(gap)"));
         } else if !side["video"].as_bool().unwrap_or(false) {
-            result = result.placeholder(format!("♪  {name}"));
+            result = result.placeholder(tlf!("Audio · {name}", name));
         }
         result
     });

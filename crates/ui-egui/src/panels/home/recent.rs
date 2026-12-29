@@ -139,7 +139,7 @@ impl ItemSource<String> for Rows<'_> {}
 /// The Type column's text.
 fn kind_text(row: &RecentProject) -> String {
     match row.extension.as_str() {
-        "fcproj" => tl!("FilmCraft Project").to_string(),
+        "fcproj" => tl!("FilmStrike Project").to_string(),
         "" => tl!("Project").to_string(),
         ext => tlf!("{ext} Project", ext = ext.to_uppercase()),
     }
@@ -262,7 +262,7 @@ fn table(ui: &mut egui::Ui, rows: &[RecentProject], open: Option<&str>) -> Optio
             choices.push(MenuEntry::new("close", tl!("Close")).full_key("home.recentMenu.close"));
         }
         choices.extend([
-            MenuEntry::new("reveal", tl!("Reveal in Finder")).full_key("home.recentMenu.reveal"),
+            MenuEntry::new("reveal", crate::i18n::t(crate::links::reveal_in_file_manager_label())).full_key("home.recentMenu.reveal"),
             MenuEntry::new("remove", tl!("Remove from Recent Files")).full_key("home.recentMenu.remove"),
             MenuEntry::new("clear", tl!("Clear Recent Files")).full_key("home.recentMenu.clear"),
         ]);

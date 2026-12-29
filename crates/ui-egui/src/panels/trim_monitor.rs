@@ -101,7 +101,8 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
         if side.is_null() {
             pic = pic.placeholder(tl!("(gap)")).blank(frame);
         } else if !side["video"].as_bool().unwrap_or(false) {
-            pic = pic.placeholder(format!("♪  {}", side["name"].as_str().unwrap_or("")));
+            let audio_name = side["name"].as_str().unwrap_or("");
+            pic = pic.placeholder(tlf!("Audio · {audio_name}", audio_name));
         }
         pic
     };
@@ -125,11 +126,11 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect) {
     let dynamic = info["dynamic"].as_object().map(|d| {
         let sp = d.get("speed").and_then(Value::as_f64).unwrap_or(0.0);
         if sp == 0.0 {
-            "TRIM ■".to_string()
+            "TRIM PAUSED".to_string()
         } else if sp > 0.0 {
-            format!("TRIM ▶ {sp}×")
+            format!("TRIM FWD {sp}×")
         } else {
-            format!("TRIM ◀ {}×", -sp)
+            format!("TRIM REV {}×", -sp)
         }
     });
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("trim-monitor"));

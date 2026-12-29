@@ -1,24 +1,38 @@
-//! The header bar (Premiere 26 layout): Home and Import / Edit / Export on the left, the document
-//! title centred, the workspace name and quick actions on the right. The menus follow the mode
-//! tabs; on macOS the native menu bar carries them as well.
+//! The header bar: Home and Import / Edit / Export on the left, the document title centred, the
+//! Edit workspace switcher (only in Edit mode) and quick actions (Appearance, Quick Export,
+//! Progress popover, Command Palette, Master Volume popover, Full Screen) on the right.
+//!
+//! On desktop platforms without a native top menu bar, `AppShell` places the menu bar on its own
+//! slim row directly beneath this title bar so controls never crowd onto one cramped strip.
 
 use std::cell::RefCell;
 
-use craft::behavior::{DisplayOrder, IconId, ItemSource, SelectionChange};
-use craft::menu::MenuBarUi;
-use craft::theme::variant::Tone;
-use craft::theme::{CustomVariant, Emphasis, RadiusStep, Tokens, VariantLook};
-use craft::ui::buttons::button::ButtonStyleKey;
+use craft::behavior::overlay::{Align, Side};
+use craft::behavior::{DisplayOrder, EditEvent, IconId, ItemSource, Selection, SelectionChange};
+use craft::menu::{LayoutOptions, Target as MenuTarget};
+use craft::timeline::ui::{RenderItemId, RenderQueueEvent, RenderQueueList, RenderQueueStyle};
 use craft::ui::buttons::{Button, IconButton};
-use craft::ui::contract::{BodyCx, CollectionEvent, PopupKind, Props as _, Show as _, ShowCollection as _, ShowContainer as _, Sizing, clicked};
+use craft::ui::contract::overlay::{Anchor, Place};
+use craft::ui::contract::{
+    Bind, BodyCx, CollectionEvent, Gap, LeastWidth, PopupKind, Props as _, RowAlign, Show as _, ShowCollection as _, ShowContainer as _, Sizing, clicked,
+};
+use craft::ui::display::{Shade, Text};
+use craft::ui::form::{FieldDecimals, SliderField};
+use craft::ui::layout_components::{Row, Stack};
+use craft::ui::menu::search::{HelpEntry, SearchIndex, SearchWords, Synonyms};
 use craft::ui::patterns::dock::{SwitcherActions, SwitcherKind, WorkspaceSwitcher};
+use craft::ui::patterns::panels::{CommandPalette, PaletteFace};
+use craft::ui::popover::Popover;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::with_env;
+use craft::ui::runtime::env::{Env, with_env};
 use craft::ui::shell::{Title, TitleBar, TitleCentre};
 use craft::ui::style::{GlyphRole, TypeRole, Variant};
 use craft::ui::tabs::{Tab, TabKind, TabStrip, TextTabLook};
+use filmcraft_project::mixer::{FADER_MAX_DB, FADER_MIN_DB, LANE_VOLUME, MASTER_STRIP};
+use serde_json::json;
 
 use crate::FilmcraftApp;
+use crate::dock::PanelKind;
 use crate::state::Mode;
 
 /// The modes in tab order; a tab's key is its index here. Home is the house before them.
@@ -60,42 +74,20 @@ fn mode_key(mode: Mode) -> &'static str {
     }
 }
 
-/// Production's Discord button: the solid accent face as a full pill, apart from the app's squarer buttons.
-const DISCORD_PILL: CustomVariant = CustomVariant::new::<ButtonStyleKey>("filmcraft.discord-pill", discord_pill);
-
-fn discord_pill(tokens: &Tokens) -> VariantLook {
-    VariantLook::of(Emphasis::Solid, Tone::Accent, tokens).radius(RadiusStep::Full)
-}
-
-/// Draws the header in the title slot: Home, the mode tabs and the menus at the start, the
-/// document title in the gap, then Discord, the workspace switcher with its commands (Reset to
-/// Saved Layout, Save Changes to this Workspace, Save as New Workspace…, Edit Workspaces…) and the
-/// quick actions at the end. A move band and the window's caption buttons are the title bar's.
-///
-/// With no project open (the launch screen) the bar keeps every control, Progress only while a job runs: Discord,
-/// switching workspaces (their Reset, Save and Edit commands act on a project's layout), Appearance Mode and Full
-/// screen work, and the mode tabs, Quick Export, Search and Volume, which act on a project, show disabled with a
-/// tooltip that says to open or create one. On Home no mode tab is the shown one.
+/// Draws the header in the title slot: Home and the mode tabs at the start, the document title in
+/// the gap, then the Edit workspace switcher (only in Edit mode) and the quick actions at the end.
 pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
     let title = Title::new(app.document_title());
     let project_open = app.project_open();
     let home = app.ui.mode == Mode::Home;
-    let show_menu_bar = app.ui.show_menu_bar;
-    // The start and the end of the bar run one after the other inside one bar pass, never nested,
-    // and both edit the app.
+    let in_edit = app.ui.mode == Mode::Edit && project_open;
     let app = RefCell::new(app);
-    // The project title shows under a native window frame too, as production's header always
-    // showed it.
-    // Production centred the title in the room between the menus and the end controls, not on the window.
-    // Its popups (the workspace list, Quick Export) open under the bar, as production's hung from the bar's bottom edge.
     let bar = TitleBar::new().title_when_native().title_centre(TitleCentre::Gap).popups_below().show_titled(
         ui,
         title,
         |ui, _| {
             let mut guard = app.borrow_mut();
             let app: &mut FilmcraftApp = &mut guard;
-            // Home at the header's icon size, as the quick actions at the end (production's 14-point house), on while
-            // its page shows.
             let house = IconButton::new(IconId::new("home"))
                 .label(tl!("Home").to_string())
                 .tooltip(tl!("Home").to_string())
@@ -107,15 +99,10 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
                 app.ui.mode = Mode::Home;
             }
             let current = MODES.iter().position(|mode| *mode == app.ui.mode);
-            // The mode tabs are as wide as their titles, so the menus follow them and the title
-            // keeps the rest of the bar. They stand apart as large tabs, in the large regular type,
-            // above the menus beside them.
             let mut strip = TabStrip::new(tl!("Mode").to_string()).kind(TabKind::Text).large().sizing(Sizing::Content);
-            // On Home no tab is the shown one.
             if let Some(current) = current {
                 strip = strip.shown(current);
             }
-            // The other modes' labels a step dimmer than the shown one's, lit under the pointer, as production's.
             let tabs = with_env(
                 ui,
                 |overrides| {
@@ -140,44 +127,27 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
                     && project_open
                     && let Some(at) = keys.into_iter().last()
                 {
-                    // `set_mode` stops the transports before Export, which only previews
                     app.set_mode(MODES[at.min(MODES.len() - 1)]);
                 }
-            }
-            if show_menu_bar {
-                MenuBarUi::new(&app.menu_bar).show(ui);
             }
         },
         |ui, _| {
             let mut guard = app.borrow_mut();
             let app: &mut FilmcraftApp = &mut guard;
             let ctx = ui.ctx().clone();
-            // Community: a labelled Discord button, always one click away (Home's footer has it too).
-            let discord = Button::new("Discord")
-                .icon(IconId::new("chat"))
-                .variant(Variant::Custom(DISCORD_PILL))
-                .tooltip(tl!("Join the ArtCraft Discord (discord.gg/artcraft)").to_string())
-                .automation_key("header.discord")
-                .show(ui);
-            if clicked(&discord) {
-                crate::links::open(app, &ctx, crate::links::DISCORD);
+            if in_edit {
+                let rows: Vec<CommandRef> = WORKSPACE_ACTIONS.iter().map(|action| CommandRef::new(format!("window.workspace.{action}"))).collect();
+                let switched = WorkspaceSwitcher::new(&app.workspaces)
+                    .kind(SwitcherKind::CapsMark)
+                    .actions(SwitcherActions::Inline)
+                    .commands(rows)
+                    .automation_keys("header.workspaceName", "header.workspaces")
+                    .show(ui)
+                    .switched;
+                if let Some(name) = switched {
+                    app.set_workspace(&name);
+                }
             }
-            let rows: Vec<CommandRef> = WORKSPACE_ACTIONS.iter().map(|action| CommandRef::new(format!("window.workspace.{action}"))).collect();
-            // The workspace lays out the editor's panels; picked on Home, it is the layout the editor opens in.
-            let switched = WorkspaceSwitcher::new(&app.workspaces)
-                // The name with the workspaces glyph after it, one face that opens the list.
-                .kind(SwitcherKind::CapsMark)
-                // The header's list shows Reset, Save Changes, Save as New and Edit under the names.
-                .actions(SwitcherActions::Inline)
-                .commands(rows)
-                .automation_keys("header.workspaceName", "header.workspaces")
-                .show(ui)
-                .switched;
-            if let Some(name) = switched {
-                app.set_workspace(&name);
-            }
-            // Appearance Mode: click for the next one (Auto, Light, Dark); the icon shows the current one.
-            // The mode the theme selection shows, which a theme picked from any surface sets, not the saved preference.
             let (icon, mode) = match app.theme.shown().mode {
                 Some(craft::theme::ModeChoice::System) => ("monitor", tl!("Sync with system")),
                 Some(craft::theme::ModeChoice::Light) => ("sun", tl!("Light")),
@@ -204,7 +174,6 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
             }
         },
     );
-    // The bar only reports its Close button. The close goes the way of File ▸ Exit, so unsaved changes ask first (#5683).
     if bar.close_requested {
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -215,11 +184,9 @@ fn needs_project(name: &str) -> String {
     tlf!("{name}: open or create a project first", name = name)
 }
 
-/// The quick actions: Quick Export, Progress, Search and Volume. With no project open, Quick Export, Search and Volume
-/// show disabled and say why, and Progress shows only while a job runs.
+/// Quick actions: Quick Export, Progress popover, Command Palette, and Master Volume popover.
 fn quick_actions(app: &mut FilmcraftApp, ui: &mut egui::Ui, project_open: bool) {
     let tip = |name: &str| if project_open { name.to_string() } else { needs_project(name) };
-    // The button shows the on look while its popover is open.
     let quick_open = app.ui.export.quick_open && project_open;
     let quick = IconButton::new(IconId::new("export"))
         .label(tl!("Quick Export").to_string())
@@ -235,41 +202,267 @@ fn quick_actions(app: &mut FilmcraftApp, ui: &mut egui::Ui, project_open: bool) 
         crate::panels::export_mode::quick_export(app, ui, &quick);
     }
     if project_open || app.background_job_running() {
-        progress_button(app, ui);
+        progress_button(app, ui, project_open);
     }
+    let palette_tip = if cfg!(target_os = "macos") { tl!("Command Palette (Cmd+Shift+P)") } else { tl!("Command Palette (Ctrl+Shift+P)") };
+    let palette_open = app.ui.command_palette_open;
     let search = IconButton::new(IconId::new("search"))
-        .label(tl!("Search").to_string())
-        .tooltip(tip(tl!("Search")))
-        .enabled(project_open)
+        .label(tl!("Command Palette").to_string())
+        .tooltip(palette_tip.to_string())
+        .popup(PopupKind::Dialog)
+        .expanded(palette_open)
+        .selected(palette_open)
         .glyphs(GlyphRole::Header)
         .automation_key("header.search")
         .show(ui);
-    if project_open && clicked(&search) {
-        // The Effects panel is the editor's: from Home or another page, the editor shows it.
-        app.set_mode(Mode::Edit);
-        app.show_panel(crate::dock::PanelKind::Effects);
+    if clicked(&search) {
+        app.ui.command_palette_open = !app.ui.command_palette_open;
     }
+    let has_seq = project_open && app.session.active_sequence().is_some();
+    let vol_open = app.ui.volume_popover_open && has_seq;
+    let vol_tip = if has_seq {
+        tl!("Master Volume").to_string()
+    } else if project_open {
+        tl!("Master Volume: open a sequence first").to_string()
+    } else {
+        needs_project(tl!("Master Volume"))
+    };
     let volume = IconButton::new(IconId::new("volume"))
-        .label(tl!("Volume").to_string())
-        .tooltip(tip(tl!("Volume")))
-        .enabled(project_open)
+        .label(tl!("Master Volume").to_string())
+        .tooltip(vol_tip)
+        .enabled(has_seq)
+        .popup(PopupKind::Dialog)
+        .expanded(vol_open)
+        .selected(vol_open)
         .glyphs(GlyphRole::Header)
         .automation_key("header.volume")
         .show(ui);
-    if project_open && clicked(&volume) {
-        app.ui.status = tl!("Master volume: use the Audio Track Mixer").into();
+    if has_seq {
+        master_volume_popover(app, ui, &volume);
+    } else {
+        app.ui.volume_popover_open = false;
     }
 }
 
-/// Progress: the Export page, where the queue's jobs show.
-fn progress_button(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+/// Progress bell popover: inspects background jobs and lets the user cancel them or jump to
+/// Progress / Export without hijacking the active mode on click.
+fn progress_button(app: &mut FilmcraftApp, ui: &mut egui::Ui, project_open: bool) {
+    let open = app.ui.progress_popover_open;
     let progress = IconButton::new(IconId::new("bell"))
         .label(tl!("Progress").to_string())
-        .tooltip(tl!("Progress").to_string())
+        .tooltip(tl!("Background Jobs & Progress").to_string())
+        .popup(PopupKind::Dialog)
+        .expanded(open)
+        .selected(open)
         .glyphs(GlyphRole::Header)
         .automation_key("header.notifications")
         .show(ui);
     if clicked(&progress) {
+        app.ui.progress_popover_open = !app.ui.progress_popover_open;
+    }
+    if !app.ui.progress_popover_open {
+        return;
+    }
+    let views = crate::jobs::job_views(app);
+    let items = crate::jobs::render_items(&views);
+    let mut selection = Selection::default();
+    let mut cancel_ids: Vec<u64> = Vec::new();
+    let mut open_panel = false;
+    let mut open_export = false;
+    let mut finished = app.ui.panels.progress.show_finished;
+    let popover = Popover::new(tl!("Background Jobs"), Bind::bound(&mut app.ui.progress_popover_open))
+        .automation_key("progressPopover")
+        .opened_by(&progress)
+        .overlay(|overlay| overlay.place(Place::anchored(Anchor::Response, Side::Below, Align::End)))
+        .least_width(LeastWidth::Popover)
+        .max_width(LeastWidth::Popover);
+    let _ = popover.show(ui, |ui, _| {
+        Stack::new().fill_width().gap(Gap::Section).show(ui, |ui, _| {
+            Text::new(tl!("Background Jobs")).role(TypeRole::Title).show(ui);
+            if items.is_empty() {
+                Text::new(tl!("No active or recent background jobs.")).shade(Shade::Muted).automation_key("progressPopover.empty").show(ui);
+            } else {
+                let out = RenderQueueList::new(tl!("Background Jobs"), &items, Bind::bound(&mut selection))
+                    .style(RenderQueueStyle::Jobs)
+                    .show_finished(Bind::bound(&mut finished))
+                    .automation_key("progressPopover.jobs")
+                    .show(ui);
+                for event in out.events {
+                    if let RenderQueueEvent::Cancel(id) = event
+                        && let Some(job) = views.iter().find(|job| RenderItemId::new(job.id) == id)
+                    {
+                        cancel_ids.push(job.id);
+                    }
+                }
+            }
+            Row::new().fill_width().align(RowAlign::SpaceBetween).gap(Gap::Tight).show(ui, |ui, _| {
+                if Button::new(tl!("Progress Panel")).variant(Variant::SECONDARY).automation_key("progressPopover.openPanel").show(ui).clicked() {
+                    open_panel = true;
+                }
+                if project_open && Button::new(tl!("Export Queue")).variant(Variant::GHOST).automation_key("progressPopover.openExport").show(ui).clicked() {
+                    open_export = true;
+                }
+            });
+        });
+    });
+    app.ui.panels.progress.show_finished = finished;
+    for id in cancel_ids {
+        if let Err(err) = app.session.execute("jobs.cancel", json!({"job": id})) {
+            app.ui.status = err.to_string();
+        }
+    }
+    if open_panel {
+        app.ui.progress_popover_open = false;
+        if project_open {
+            app.set_mode(Mode::Edit);
+        }
+        app.show_panel(PanelKind::Progress);
+    } else if open_export {
+        app.ui.progress_popover_open = false;
         app.set_mode(Mode::Export);
     }
+}
+
+/// Live Master Output volume popover backed by the sequence's `Mix` strip `LANE_VOLUME`.
+///
+/// `Kind::Master` in `filmcraft-render` governs silence strictly through `LANE_VOLUME` (`FADER_MIN_DB`),
+/// so Mute toggles `LANE_VOLUME` between `-96.0 dB` and the saved pre-mute level (`volume_pre_mute_db`).
+fn master_volume_popover(app: &mut FilmcraftApp, ui: &mut egui::Ui, opener: &egui::Response) {
+    if clicked(opener) {
+        app.ui.volume_popover_open = !app.ui.volume_popover_open;
+    }
+    if !app.ui.volume_popover_open {
+        return;
+    }
+    let now = app.session.playhead();
+    let Some(vol) = app.session.active_sequence().map(|seq| {
+        let master = seq.master_strip();
+        app.session.previews.live.get(MASTER_STRIP, LANE_VOLUME).map(|o| o.value).unwrap_or_else(|| master.lane_value(LANE_VOLUME, now))
+    }) else {
+        app.ui.volume_popover_open = false;
+        return;
+    };
+    let muted = vol <= FADER_MIN_DB + 0.05;
+    let readout = if muted { tl!("Muted").to_string() } else { format!("{vol:+.1} dB") };
+    let mut slider_events: Vec<EditEvent<f64>> = Vec::new();
+    let mut toggle_mute = false;
+    let mut reset_unity = false;
+    let mut open_mixer = false;
+    let popover = Popover::new(tl!("Master Volume"), Bind::bound(&mut app.ui.volume_popover_open))
+        .automation_key("masterVolume")
+        .opened_by(opener)
+        .overlay(|overlay| overlay.place(Place::anchored(Anchor::Response, Side::Below, Align::End)))
+        .least_width(LeastWidth::Popover)
+        .max_width(LeastWidth::Popover);
+    let _ = popover.show(ui, |ui, _| {
+        Stack::new().fill_width().gap(Gap::Section).show(ui, |ui, _| {
+            Row::new().fill_width().align(RowAlign::SpaceBetween).show(ui, |ui, _| {
+                Text::new(tl!("Master Output")).role(TypeRole::Title).show(ui);
+                Text::new(readout.clone()).shade(Shade::Muted).automation_key("masterVolume.readout").show(ui);
+            });
+            let out = SliderField::new(tl!("Level"), Bind::given(vol).reset(0.0), FADER_MIN_DB..=FADER_MAX_DB)
+                .scale(crate::panels::mixer::FADER_SCALE)
+                .step(0.5)
+                .field_decimals(FieldDecimals::Fixed(1))
+                .unit(tl!("dB").to_string())
+                .sizing(Sizing::FillWidth)
+                .automation_key("masterVolume.level")
+                .show(ui);
+            slider_events.extend(out.events.iter().cloned());
+            Row::new().fill_width().align(RowAlign::SpaceBetween).gap(Gap::Tight).show(ui, |ui, _| {
+                let mute_label = if muted { tl!("Unmute") } else { tl!("Mute") };
+                let mute_variant = if muted { Variant::PRIMARY } else { Variant::SECONDARY };
+                if Button::new(mute_label).variant(mute_variant).automation_key("masterVolume.mute").show(ui).clicked() {
+                    toggle_mute = true;
+                }
+                if Button::new(tl!("0 dB")).variant(Variant::SECONDARY).automation_key("masterVolume.reset").show(ui).clicked() {
+                    reset_unity = true;
+                }
+                if Button::new(tl!("Open Mixer")).variant(Variant::GHOST).automation_key("masterVolume.openMixer").show(ui).clicked() {
+                    open_mixer = true;
+                }
+            });
+        });
+    });
+    for event in &slider_events {
+        if matches!(event, EditEvent::Begin { .. }) {
+            crate::value_edit::track(app, event);
+        }
+        let cmd = match event {
+            EditEvent::Begin { .. } => Some(("mixer.touch", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "value": vol, "time": now.0}))),
+            EditEvent::Update { value, .. } => Some(("mixer.touch", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "value": value, "time": now.0}))),
+            EditEvent::Commit { .. } => Some(("mixer.release", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "time": now.0}))),
+            EditEvent::Cancel { .. } => Some(("mixer.release", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "time": now.0, "cancel": true}))),
+            EditEvent::Set { after, .. } => Some(("mixer.setValue", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "value": after}))),
+            _ => None,
+        };
+        if let Some((name, params)) = cmd
+            && let Err(err) = app.session.execute(name, params)
+        {
+            app.ui.status = err.to_string();
+        }
+        if !matches!(event, EditEvent::Begin { .. }) {
+            crate::value_edit::track(app, event);
+        }
+    }
+    if toggle_mute {
+        let target = if muted {
+            app.ui.volume_pre_mute_db.take().unwrap_or(0.0).clamp(FADER_MIN_DB + 1.0, FADER_MAX_DB)
+        } else {
+            app.ui.volume_pre_mute_db = Some(vol);
+            FADER_MIN_DB
+        };
+        if let Err(err) = app.session.execute("mixer.setValue", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "value": target})) {
+            app.ui.status = err.to_string();
+        }
+    } else if reset_unity {
+        app.ui.volume_pre_mute_db = None;
+        if let Err(err) = app.session.execute("mixer.setValue", json!({"strip": MASTER_STRIP.0, "lane": LANE_VOLUME, "value": 0.0})) {
+            app.ui.status = err.to_string();
+        }
+    } else if open_mixer {
+        app.ui.volume_popover_open = false;
+        app.set_mode(Mode::Edit);
+        app.show_panel(PanelKind::AudioTrackMixer);
+    }
+}
+
+struct PaletteCache {
+    source: u64,
+    count: u64,
+    language: String,
+    entries: Vec<HelpEntry>,
+    index: SearchIndex,
+}
+
+thread_local! {
+    static PALETTE_CACHE: RefCell<Option<PaletteCache>> = const { RefCell::new(None) };
+}
+
+/// Shows the global Command Palette dialog while `app.ui.command_palette_open` is true.
+pub fn show_command_palette(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
+    if !app.ui.command_palette_open {
+        return;
+    }
+    let rev = app.menu_bar.revision();
+    let lang = app.ui.language.clone();
+    let env = Env::of(ui);
+    let view = env.view();
+    PALETTE_CACHE.with(|slot| {
+        let mut cache = slot.borrow_mut();
+        let stale = cache.as_ref().is_none_or(|c| c.source != rev.source || c.count != rev.count || c.language != lang);
+        if stale {
+            let entries = app.menu_bar.help_entries(MenuTarget::current(), &LayoutOptions::new("FilmStrike"));
+            let index = SearchIndex::new(&view, &entries, &Synonyms::of(&view.words::<SearchWords>()));
+            *cache = Some(PaletteCache { source: rev.source, count: rev.count, language: lang, entries, index });
+        }
+        if let Some(c) = cache.as_ref() {
+            let _ = CommandPalette::new(tl!("Command Palette"), &c.entries, &c.index, Bind::bound(&mut app.ui.command_palette_open))
+                .state(Bind::bound(&mut app.ui.command_palette_state))
+                .recents(Bind::bound(&mut app.ui.command_palette_recents))
+                .placeholder(tl!("Search commands, workspaces, panels…"))
+                .face(PaletteFace::Dialog)
+                .show(ui);
+        }
+    });
 }

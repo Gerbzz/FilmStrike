@@ -252,7 +252,7 @@ impl Drop for Delivery {
 pub(crate) fn open_system_info(app: &mut FilmcraftApp, ctx: &egui::Context, collect_now: bool) -> Option<String> {
     let adapter = app.gpu.as_ref().filter(|gpu| !gpu.broken.load(std::sync::atomic::Ordering::Relaxed)).map(|gpu| gpu.render_state.adapter.get_info());
     let platform = if cfg!(target_arch = "wasm32") { "Web" } else { std::env::consts::OS };
-    let head = format!("FilmCraft {}", crate::os_window::display_version());
+    let head = format!("{} {}", crate::os_window::name(), crate::os_window::display_version());
     let mut rest = format!("Build architecture: {}", std::env::consts::ARCH);
     if let Some(info) = adapter {
         rest.push_str(&format!("\nGPU: {}\nGraphics backend: {:?}", info.name, info.backend));

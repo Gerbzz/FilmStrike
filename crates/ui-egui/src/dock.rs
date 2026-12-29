@@ -77,6 +77,37 @@ impl PanelKind {
         PanelKind::Timecode,
         PanelKind::ProjectNotes,
     ];
+    /// Panels advertised in the Window menu (omits legacy placeholder variants like `Libraries`).
+    pub const MENU_PANELS: [PanelKind; 28] = [
+        PanelKind::Project,
+        PanelKind::MediaBrowser,
+        PanelKind::Info,
+        PanelKind::Effects,
+        PanelKind::Markers,
+        PanelKind::History,
+        PanelKind::Source,
+        PanelKind::EffectControls,
+        PanelKind::AudioClipMixer,
+        PanelKind::Metadata,
+        PanelKind::Program,
+        PanelKind::Timeline,
+        PanelKind::Tools,
+        PanelKind::AudioMeters,
+        PanelKind::AudioTrackMixer,
+        PanelKind::LumetriColor,
+        PanelKind::LumetriScopes,
+        PanelKind::EssentialGraphics,
+        PanelKind::EssentialSound,
+        PanelKind::TextToSpeech,
+        PanelKind::Properties,
+        PanelKind::Text,
+        PanelKind::Script,
+        PanelKind::Events,
+        PanelKind::Progress,
+        PanelKind::ReferenceMonitor,
+        PanelKind::Timecode,
+        PanelKind::ProjectNotes,
+    ];
     pub fn title(self) -> &'static str {
         display_name(self.context_name())
     }
@@ -181,8 +212,8 @@ pub fn display_name(name: &str) -> &str {
     filmcraft_engine::shortcuts::panel_label(name)
 }
 
-pub const WORKSPACES: [&str; 11] =
-    ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "Learning", "Review", "All Panels"];
+pub const WORKSPACES: [&str; 9] =
+    ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "All Panels"];
 
 /// The user's workspaces file, beside `preferences.json` in the data directory.
 pub const WORKSPACES_FILE: &str = "workspaces.json";
@@ -832,10 +863,10 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
     };
     match name {
         "Assembly" => vsplit(
-            Ratio(0.52),
+            Ratio(0.50),
             hsplit(
                 Ratio(0.46),
-                tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0),
+                tabs(&[Project, MediaBrowser, Info, Effects, Markers, History], 0),
                 hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
             ),
             bottom_editing(),
@@ -872,7 +903,7 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
             vsplit(
                 Ratio(0.5),
                 hsplit(Ratio(0.4), tabs(&[Text, Source, EffectControls], 0), tabs(&[Program], 0)),
-                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser, Libraries], 0), bottom_editing()),
+                hsplit(Ratio(0.3), tabs(&[Project, MediaBrowser], 0), bottom_editing()),
             ),
             tabs(&[EssentialGraphics, Properties], 0),
         ),
@@ -905,18 +936,17 @@ fn workspace_root(name: &str) -> Node<PanelKind> {
                 tabs(&[Source, EffectControls, AudioClipMixer, Metadata, LumetriScopes, Text], 0),
                 hsplit(Ratio(0.6), tabs(&[Program], 0), tabs(&[LumetriColor, EssentialGraphics, EssentialSound, TextToSpeech, Properties, AudioTrackMixer], 0)),
             ),
-            hsplit(Ratio(0.26), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
+            hsplit(Ratio(0.26), tabs(&[Project, MediaBrowser, Info, Effects, Markers, History], 0), bottom_editing()),
         ),
-        // Editing (default), Learning, Review — Premiere 26 factory layout:
-        // top: Source group | Program | Properties; bottom: Project group | Tools | Timeline | Meters.
+        // Editing (default) — top: Source group | Program | Properties; bottom: Project group | Tools | Timeline | Meters.
         _ => vsplit(
-            Ratio(0.54),
+            Ratio(0.50),
             hsplit(
                 Ratio(0.72),
                 hsplit(Ratio(0.5), tabs(&[Source, EffectControls, AudioClipMixer, Metadata], 0), tabs(&[Program], 0)),
                 tabs(&[Properties, EssentialGraphics, Text], 0),
             ),
-            hsplit(Ratio(0.29), tabs(&[Project, MediaBrowser, Libraries, Info, Effects, Markers, History], 0), bottom_editing()),
+            hsplit(Ratio(0.29), tabs(&[Project, MediaBrowser, Info, Effects, Markers, History], 0), bottom_editing()),
         ),
     }
 }

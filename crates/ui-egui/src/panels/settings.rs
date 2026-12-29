@@ -121,13 +121,14 @@ const APPEARANCE_KEYS: &[&str] = &[
     "appearance.animations",
 ];
 
-/// Open the dialog on a category page.
-pub fn open(app: &mut FilmcraftApp, page: &str) -> Result<Value, String> {
-    let cat = settings::category(page).ok_or_else(|| format!("unknown settings category `{page}`"))?;
-    app.ui.settings = Some(SettingsDraft { page: cat.id.into(), values: app.session.prefs.to_value(), ..Default::default() });
-    app.dialog = Some(Dialog::Preferences);
-    Ok(json!({"dialog": "settings", "page": cat.id}))
-}
+    /// Open the dialog on a category page; unwired placeholder categories fall back to General.
+    pub fn open(app: &mut FilmcraftApp, page: &str) -> Result<Value, String> {
+        let cat = settings::category(page).ok_or_else(|| format!("unknown settings category `{page}`"))?;
+        let target = if category_has_live_controls(cat) { cat.id } else { "general" };
+        app.ui.settings = Some(SettingsDraft { page: target.into(), values: app.session.prefs.to_value(), ..Default::default() });
+        app.dialog = Some(Dialog::Preferences);
+        Ok(json!({"dialog": "settings", "page": target}))
+    }
 
 /// `app.settings.<category>` (and the older `app.preferences[.autoSave]` ids).
 pub fn route(app: &mut FilmcraftApp, id: &str) -> Option<Result<Value, String>> {
@@ -326,12 +327,12 @@ impl<'a> SettingsModel<'a> {
     }
 
     fn push_field<'s>(&'s self, f: &'static Field, out: &mut Vec<RowSpec<'s>>) {
-        if APPEARANCE_KEYS.contains(&f.key) {
+        if APPEARANCE_KEYS.contains(&f.key) || !f.wired || f.unavailable {
             return;
         }
         let values = &self.draft.values;
         let cur = get(values, f.key);
-        let enabled = !f.unavailable && f.enabled_by.is_none_or(|k| get(values, k).as_bool().unwrap_or(true));
+        let enabled = f.enabled_by.is_none_or(|k| get(values, k).as_bool().unwrap_or(true));
         let label = t(f.label);
         let with_unit = |kind: RowKind<'s>, unit: &'static str| if unit.is_empty() { kind } else { kind.unit_text(t(unit)) };
         let kind = match f.kind {
@@ -379,24 +380,25 @@ impl<'a> SettingsModel<'a> {
             Kind::Font | Kind::Path => RowKind::Custom,
             Kind::Color => RowKind::Color(Srgba::from_hex(cur.as_str().unwrap_or("")).unwrap_or_else(|| Srgba::rgb(0.5, 0.5, 0.5)).into()),
         };
-        let mut row = RowSpec::new(f.key, label, kind).enabled(enabled);
-        if f.unavailable {
-            row = row.help(tl!("This preference is not available yet."));
-        }
-        out.push(row);
+        out.push(RowSpec::new(f.key, label, kind).enabled(enabled));
     }
 
-    fn page<'s>(&'s self, c: &'static Category) -> PageSpec<'s> {
+    fn page<'s>(&'s self, c: &'static Category) -> Option<PageSpec<'s>> {
+        if !category_has_live_controls(c) {
+            return None;
+        }
         let mut groups = Vec::new();
         let mut loose = Vec::new();
         for row in c.rows {
             if let Row::Group(title, inner) = row {
-                if !loose.is_empty() {
-                    groups.push(GroupSpec::new(None, std::mem::take(&mut loose)));
-                }
                 let mut rows = Vec::new();
                 inner.iter().for_each(|r| self.push_row(r, &mut rows));
-                groups.push(GroupSpec::new(Some(t(title)), rows));
+                if !rows.is_empty() {
+                    if !loose.is_empty() {
+                        groups.push(GroupSpec::new(None, std::mem::take(&mut loose)));
+                    }
+                    groups.push(GroupSpec::new(Some(t(title)), rows));
+                }
             } else {
                 self.push_row(row, &mut loose);
             }
@@ -404,13 +406,16 @@ impl<'a> SettingsModel<'a> {
         if !loose.is_empty() {
             groups.push(GroupSpec::new(None, loose));
         }
+        if groups.is_empty() {
+            return None;
+        }
         let arrangement = match c.columns {
             settings::Columns::Stacked => PageArrangement::Stacked,
             settings::Columns::Two => PageArrangement::Two,
         };
         let mut page = PageSpec::new(c.id, t(c.title), Vec::new()).arrangement(arrangement);
         page.groups = groups;
-        page
+        Some(page)
     }
 
     /// Writes `value` at `key`, in the shape the schema stores it.
@@ -737,7 +742,7 @@ impl<'a> SettingsModel<'a> {
                     ui,
                     &tlf!("Decoded frames held for the monitors and thumbnails: {used} of {budget}.", used = mb(used as u64), budget = mb(budget as u64)),
                 );
-                text_line(ui, tl!("FilmCraft keeps the rest of the RAM free for other applications."));
+                text_line(ui, tl!("FilmStrike keeps the rest of the RAM free for other applications."));
             }
             "mediaCacheInfo" => {
                 if self.draft.cache_info.is_null() {
@@ -813,9 +818,22 @@ fn export_picked(app: &mut FilmcraftApp, picked: &Picked, labels: &settings::Lab
     }
 }
 
+/// Whether a settings category contains at least one genuinely wired control, action button, or custom settings page.
+pub(crate) fn category_has_live_controls(c: &'static Category) -> bool {
+    fn has_live(rows: &'static [Row]) -> bool {
+        rows.iter().any(|row| match row {
+            Row::Field(f) => f.wired && !f.unavailable,
+            Row::Group(_, inner) => has_live(inner),
+            Row::Button { .. } | Row::Custom(_) => true,
+            Row::Note(_) => false,
+        })
+    }
+    has_live(c.rows)
+}
+
 impl PreferencesModel for SettingsModel<'_> {
     fn pages(&self) -> Vec<PageSpec<'_>> {
-        settings::categories().iter().map(|c| self.page(c)).collect()
+        settings::categories().iter().filter_map(|c| self.page(c)).collect()
     }
 
     fn set(&mut self, key: &str, value: PrefValue) {
@@ -932,7 +950,7 @@ impl SettingsModel<'_> {
             text_line(
                 ui,
                 tl!(
-                    "This Nightly window can't take AI agents. Use the stable FilmCraft for them, or plain filmcraft-cli mcp --headless, which works without a window."
+                    "This Nightly window can't take AI agents. Use the stable FilmStrike for them, or plain filmcraft-cli mcp --headless, which works without a window."
                 ),
             );
         } else if !mcp_flag {
@@ -957,7 +975,7 @@ impl SettingsModel<'_> {
             if status.launch_flags {
                 text_line(ui, words.managed.as_str());
             } else if let Some(problem) = &status.problem {
-                text_line(ui, &words.problem(problem, "FilmCraft"));
+                text_line(ui, &words.problem(problem, "FilmStrike"));
             } else if let Some(port) = status.port {
                 text_line(ui, &words.listening.fill(&[("port", &port.to_string())]));
             }

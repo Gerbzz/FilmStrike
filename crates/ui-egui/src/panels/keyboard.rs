@@ -67,9 +67,8 @@ pub const COMMANDS: &[UiCommand] = &[
     uic!("window.prevPanel", "Select Previous Panel", [], Some("Ctrl+Shift+,")),
     uic!("window.toggleMonitorFocus", "Toggle Source/Program Monitor Focus", [], None),
     uic!("window.openSearch", "Open Search", [], Some("Cmd+Shift+F")),
+    uic!("window.commandPalette", "Command Palette…", ["Window"], Some("Cmd+Shift+P")),
     uic!("panel.selectFindBox", "Select Find Box", [], Some("Shift+F")),
-    uic!("window.workspace.learning", "Learning", ["Window", "Workspaces"], Some("Alt+Shift+7")),
-    uic!("window.workspace.review", "Review", ["Window", "Workspaces"], Some("Alt+Shift+8")),
     uic!("view.programZoom100", "Zoom Program Monitor to 100%", [], Some("Cmd+Shift+1")),
     uic!("view.programZoomFit", "Zoom Program Monitor to Fit", [], Some("Cmd+Shift+0")),
     uic!("view.sourceZoom100", "Zoom Source Monitor to 100%", [], Some("Cmd+Alt+Shift+1")),
@@ -115,7 +114,7 @@ pub const COMMANDS: &[UiCommand] = &[
     uic!("projectPanel.manageViewPresets", "Manage Saved View Presets", [], None),
     uic!("projectPanel.freeformOptions", "Freeform View Options…", [], None),
     uic!("projectPanel.saveArrangement", "Save Arrangement…", [], None),
-    uic!("projectPanel.revealProject", "Reveal Project in Finder…", [], None),
+    UiCommand { id: "projectPanel.revealProject", label: crate::links::reveal_project_label(), menu: &[], shortcut: None },
     uic!("projectPanel.newPanel", "New Project Panel", ["Window"], None),
     uic!("textPanel.prevWord", "Navigate to Previous Word", [], None),
     uic!("textPanel.nextWord", "Navigate to Next Word", [], None),
@@ -135,15 +134,15 @@ pub const COMMANDS: &[UiCommand] = &[
     uic!("mixer.showHideTracks", "Show/Hide Tracks…", [], None),
     uic!("mixer.meterInputOnly", "Meter Input(s) Only", [], None),
     uic!("graphics.beginTextEditing", "Begin Text Editing for a Graphic Layer", [], Some("Cmd+Alt+'")),
-    uic!("help.filmcraftHelp", "FilmCraft Help…", ["Help"], Some("F1")),
-    uic!("app.quit", "Quit FilmCraft", [], Some("Cmd+Q")),
+    uic!("help.filmcraftHelp", "FilmStrike Help…", ["Help"], Some("F1")),
+    uic!("app.quit", "Quit FilmStrike", [], Some("Cmd+Q")),
     // Last: on a key two commands share, the first one listed runs. A shortcut set saved while Ctrl+` was Toggle Full
     // Screen's may have given the key to another command, which keeps it.
     uic!("view.fullScreenProgram", "Full Screen Program Monitor", ["View"], Some("Ctrl+`")),
 ];
 
-/// FilmCraft's documentation (Help ▸ FilmCraft Help…, F1).
-pub const HELP_URL: &str = "https://github.com/storytold/filmcraft/tree/main/docs";
+/// FilmStrike's documentation (Help ▸ FilmStrike Help…, F1).
+pub const HELP_URL: &str = "https://github.com/Gerbzz/FilmStrike/tree/main/docs";
 
 pub(super) const HEIGHT_STEP: f32 = 12.0;
 pub(crate) const MIN_TRACK_H: f32 = 24.0;
@@ -195,12 +194,11 @@ pub fn route(app: &mut FilmcraftApp, ctx: &egui::Context, id: &str, params: &Val
             app.show_panel(PanelKind::Project);
             Ok(focus_find_box(ctx, app.ui.mode, PanelKind::Project))
         }
-        "panel.selectFindBox" => Ok(focus_find_box(ctx, app.ui.mode, app.ui.focused)),
-        "window.workspace.learning" | "window.workspace.review" => {
-            let name = if id.ends_with("learning") { "Learning" } else { "Review" };
-            app.set_workspace(name);
-            Ok(json!({"workspace": name}))
+        "window.commandPalette" => {
+            app.ui.command_palette_open = !app.ui.command_palette_open;
+            Ok(json!({"open": app.ui.command_palette_open}))
         }
+        "panel.selectFindBox" => Ok(focus_find_box(ctx, app.ui.mode, app.ui.focused)),
         "view.programZoom100" | "view.programZoomFit" | "view.sourceZoom100" | "view.sourceZoomFit" => {
             let v = if id.starts_with("view.program") { &mut app.ui.program } else { &mut app.ui.source };
             v.zoom = id.ends_with("100").then_some(1.0);

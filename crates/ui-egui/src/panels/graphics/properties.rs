@@ -456,7 +456,7 @@ fn layers_section(app: &mut FilmcraftApp, ui: &mut egui::Ui, clip: ClipId, it: &
                         .layer(true)
                         .cells(icx.cells())
                         .state(icx.row.clone())
-                        .lead_text(if text { "T" } else { "◆" }, "◆")
+                        .icon(IconSpec::svg(IconId::new(if text { "text" } else { "layer_kind_shape" })))
                         // A hidden layer shows its struck eye at rest, as production's.
                         .toggle(ToggleCell::eye(LAYER_VISIBLE, on).always_visible())
                         .automation_key(format!("graphics.layers.{layer}"))

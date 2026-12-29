@@ -102,7 +102,7 @@ impl Driver {
     fn assert_no_project(&mut self) {
         assert!(!self.app().project_open(), "no project open");
         assert_eq!(self.app().ui.mode, Mode::Home);
-        assert_eq!(self.app().document_title(), "FilmCraft");
+        assert_eq!(self.app().document_title(), "FilmStrike");
         assert!(self.header_disabled().contains(&"header.mode.edit"), "the tabs wait for a project");
         assert_eq!(self.menu_enabled("file.save"), Some(false), "the project's commands wait for one");
     }
@@ -176,10 +176,10 @@ fn recent_projects_list_their_details_and_open_on_a_click() {
     }
     let tops: Vec<f64> = (0..3).map(|i| d.expect_rect(&format!("home.recent.{i}"))[1]).collect();
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "the rows follow the list's order: {tops:?}");
-    // The community links stand in a footer under the list, never over it.
+    // The FilmStrike links stand in a footer under the list, never over it.
     let last = d.expect_rect("home.recent.2");
-    let discord = d.expect_rect("home.link.discord");
-    assert!(discord[1] >= last[1] + last[3], "the footer {discord:?} is under the last row {last:?}");
+    let website = d.expect_rect("home.link.website");
+    assert!(website[1] >= last[1] + last[3], "the footer {website:?} is under the last row {last:?}");
     // The columns: the type, the size, the folder, and a missing file said in words. The files' details are read off
     // the UI thread, so they land a few passes after the names.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -188,7 +188,7 @@ fn recent_projects_list_their_details_and_open_on_a_click() {
         d.frames(1);
     }
     let texts = d.texts();
-    assert!(texts.contains("FilmCraft Project"), "the type column: {texts}");
+    assert!(texts.contains("FilmStrike Project"), "the type column: {texts}");
     assert!(texts.contains(&dir.to_string_lossy().into_owned()), "the location column");
     assert!(texts.contains("Missing"), "a missing project is marked in words");
     let size = std::fs::metadata(&a).unwrap().len();
@@ -226,12 +226,11 @@ fn file_recent_projects_gives_the_page_details_to_automation() {
 }
 
 /// The header's controls that are there.
-const HEADER: [&str; 12] = [
+const HEADER: [&str; 11] = [
     "header.home",
     "header.mode.import",
     "header.mode.edit",
     "header.mode.export",
-    "header.discord",
     "header.workspaceName",
     "header.appearance",
     "header.quickExport",
@@ -268,19 +267,24 @@ fn with_no_project_open_home_has_the_app_s_header_and_project_commands_wait_for_
     d.frames(3);
     assert_eq!(d.app().ui.mode, Mode::Home, "Close Project shows Home");
     assert!(!d.app().project_open());
-    // The header keeps its controls; those that act on a project are disabled and say so. Progress waits for a job.
-    let all_but_progress: Vec<_> = HEADER.into_iter().filter(|id| *id != "header.notifications").collect();
-    assert_eq!(d.header(), all_but_progress, "the header's controls are all there");
+    // On Home with no project open: Workspace switcher stays hidden (Edit-only), Progress waits for a job,
+    // and Command Palette (header.search) works globally even before opening a project.
+    let expected_home_header: Vec<_> = HEADER.into_iter().filter(|id| !matches!(*id, "header.notifications" | "header.workspaceName")).collect();
+    assert_eq!(d.header(), expected_home_header, "Home header shows only applicable controls");
     assert_eq!(
         d.header_disabled(),
-        ["header.mode.import", "header.mode.edit", "header.mode.export", "header.quickExport", "header.search", "header.volume"],
+        ["header.mode.import", "header.mode.edit", "header.mode.export", "header.quickExport", "header.volume"],
         "what needs a project is disabled"
     );
     d.click("header.mode.edit");
     assert_eq!(d.app().ui.mode, Mode::Home, "a disabled tab keeps Home");
     d.click("header.search");
-    assert_eq!(d.app().ui.mode, Mode::Home, "Search waits for a project");
-    assert_eq!(d.app().document_title(), "FilmCraft", "the window names the app, not the empty project");
+    assert!(d.app().ui.command_palette_open, "Search opens global Command Palette on Home");
+    assert_eq!(d.app().ui.mode, Mode::Home, "Command Palette keeps Home");
+    d.ok("ui.key", json!({"key": "Escape"}));
+    d.frames(2);
+    assert!(!d.app().ui.command_palette_open, "Escape closes Command Palette");
+    assert_eq!(d.app().document_title(), "FilmStrike", "the window names the app, not the empty project");
     let status = d.find_element("status.text").and_then(|e| e["label"].as_str().map(str::to_owned)).unwrap_or_default();
     assert!(!status.contains("marquee"), "no timeline hint: {status}");
     // The menus' project commands are off; starting or opening one, and the app's settings, are on.
@@ -305,10 +309,10 @@ fn with_no_project_open_home_has_the_app_s_header_and_project_commands_wait_for_
     assert!(d.app().project_open());
     assert_eq!(d.app().ui.mode, Mode::Edit);
     let header = d.header();
-    for id in ["header.mode.import", "header.mode.edit", "header.discord", "header.workspaceName", "header.quickExport", "header.search"] {
+    for id in ["header.mode.import", "header.mode.edit", "header.workspaceName", "header.quickExport", "header.search"] {
         assert!(header.contains(&id), "{id} is back: {header:?}");
     }
-    assert_ne!(d.app().document_title(), "FilmCraft");
+    assert_ne!(d.app().document_title(), "FilmStrike");
 }
 
 #[test]

@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use craft::theme::{AppDefaults, AppSizes, ComponentSet, ContrastChoice, Mode, ModeChoice, MotionChoice, Rgba, Size, ThemeId, ThemePair};
+use craft::theme::{AppDefaults, AppId, AppSizes, ColorToken, ComponentSet, ContrastChoice, Mode, ModeChoice, MotionChoice, Pins, Rgba, Size, ThemeDef, ThemeId, ThemePair, builtins};
 use craft::theme_store::{Accepted, SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteWatch};
 use craft::timeline::ui::{HeaderLayout, Letterbox, MarkerNames, MarkerPlacement, SwitchFaces};
 use craft::ui::bars::BreadcrumbLook;
@@ -107,8 +107,8 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     env.text_size = chosen.text_size;
     env.sizes = Arc::clone(&SIZES);
     env.shortcuts_repeat = true;
-    // Production's dialogs open with nothing focused, except the few that ask for their field (a rename).
-    env.dialog_focus = DialogFocus::Unfocused;
+    // Open dialogs with keyboard focus on the first field so keyboard users can act immediately.
+    env.dialog_focus = DialogFocus::FirstField;
     // Production's pages and canvases stand on a plain surface, with no pattern over the surround.
     env.canvas_pattern = false;
     env.values.set(DocumentTabLook::Underline);
@@ -222,8 +222,8 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // Production's hot numbers took no hover fill: the pointer lit their text and underlined it (L-sync7a).
     env.values.set(InlineHover::Plain);
     env.values.set(FormControls::Fill);
-    // Production's right-click menus show no shortcut column; its menu bar's menus do.
-    env.values.set(ContextMenuShortcuts::Hidden);
+    // Show keyboard shortcuts in context menus as well as the menu bar for hotkey discovery.
+    env.values.set(ContextMenuShortcuts::Shown);
     // Production's menus are text only: no row shows an icon (row 240).
     env.values.set(MenuIcons::Hidden);
     // A value menu marks its current value with the chosen option's fill and no glyph, as production's did.
@@ -274,9 +274,9 @@ pub fn root_env(selection: &Accepted, system: &SystemState, highlight: &str) -> 
     // the updater (and its dialogs) is native only: the web build has no `update` feature
     #[cfg(not(target_arch = "wasm32"))]
     env.values.set(craft::update::stack_dialogs::UpdateHeadLook::Thumbnail);
-    // Production's timeline: the focus-ink playhead with a pentagon head on the ticks, the grey work-area bar, a fit
-    // with room past the end, a docked zoom bar, a marching-ants marquee, thick light clip outlines, names in a top band.
-    env.values.set(craft::timeline::ui::TimelineLook::Video);
+    // Standard ruler alignment places 00:00:00:00 cleanly inside the left edge without clipping ":00:00",
+    // while keeping full clip name bands, thumbnails, waveforms, and markers.
+    env.values.set(craft::timeline::ui::TimelineLook::Standard);
     // Production's locked tracks still let a click or the menu pick a clip; only its drags were refused.
     env.values.set(craft::timeline::ui::LockedClips::Pickable);
     // Production's transport: its own media glyphs, larger than a tool strip's on roomier buttons set apart, lit toggles in
@@ -534,6 +534,195 @@ fn seed_change(prefs: &AppearancePrefs) -> SelectionChange {
     let change =
         SelectionChange::mode(mode).then(SelectionChange::theme_dark(dark)).then(SelectionChange::theme_light(light)).then(SelectionChange::contrast(contrast));
     if prefs.animations { change } else { change.then(SelectionChange::motion(MotionChoice::Reduced)) }
+}
+
+/// FilmStrike's committed Obsidian Studio dark palette (`craft.studio` / Darkest):
+/// four distinct tonal surface steps (`background` < `canvas`/`sunken` < `chrome` < `lane` < `panel` < `raised`),
+/// crisp typographic contrast hierarchy (`text.normal` vs `text.muted` vs `text.faint`),
+/// WCAG 1.4.11 compliant control edges (>= 3.3:1), and FilmStrike's signature warm Strike amber/vermilion accents.
+const FILMSTRIKE_DARKEST_PINS: &[(&str, &str)] = &[
+    ("surface.background", "#0b0e13"),
+    ("surface.canvas", "#10141c"),
+    ("surface.page", "#10141c"),
+    ("surface.chrome", "#131821"),
+    ("surface.lane", "#151a24"),
+    ("surface.panel", "#191f2a"),
+    ("surface.title", "#1c2330"),
+    ("surface.raised", "#202735"),
+    ("surface.control", "#242c3b"),
+    ("surface.sunken", "#0d1118"),
+    ("data.scope", "#0b0e13"),
+    ("data.clip_neutral", "#394256"),
+    ("data.luma", "#ffffff"),
+    ("text.normal", "#eef2f8"),
+    ("text.muted", "#aeb8c9"),
+    ("text.faint", "#919db2"),
+    ("text.on_accent", "#0e1117"),
+    ("text.on_strong", "#ffffff"),
+    ("line.border", "#2a3345"),
+    ("line.divider", "#252d3d"),
+    ("line.control_edge", "#647087"),
+    ("line.grip", "#5a667d"),
+    ("line.focus", "#ff9d52"),
+    ("accent.solid", "#eb7d2b"),
+    ("accent.hover", "#f28f44"),
+    ("accent.pressed", "#d66a1d"),
+    ("accent.strong", "#b84508"),
+    ("accent.strong_hover", "#a13b05"),
+    ("accent.strong_pressed", "#8c3203"),
+    ("accent.soft", "#362318"),
+    ("accent.border", "#ff9d528c"),
+    ("accent.text", "#ff9d52"),
+    ("accent.on_soft", "#ffba80"),
+    ("state.hover", "#252e3f"),
+    ("state.pressed", "#303b50"),
+    ("state.selected", "#2d2520"),
+    ("state.selected_hover", "#3a2d24"),
+    ("state.match", "#2c3445"),
+    ("state.stripe", "#1e2533"),
+    ("state.text_selection", "#b84508"),
+    ("state.text_selection_ink", "#ffffff"),
+    ("status.info.bg", "#1a283d"),
+    ("status.info.border", "#5ca0f270"),
+    ("status.info.fg", "#69abff"),
+    ("status.info.on_neutral", "#69abff"),
+    ("status.info.solid", "#3b82e6"),
+    ("status.info.solid_hover", "#4f90ec"),
+    ("status.info.solid_pressed", "#2d6fd0"),
+    ("status.warn.solid", "#f0be4a"),
+    ("overlay.caret", "#ffffff"),
+    ("overlay.ghost", "#ffffff"),
+    ("overlay.guide", "#3da5ff"),
+    ("overlay.guide_drag", "#3da5ff"),
+];
+
+/// FilmStrike's medium Studio Slate dark palette (`craft.pro` / Dark):
+/// elevated slate surfaces with distinct tonal separation and WCAG AA verified borders and accents.
+const FILMSTRIKE_DARK_PINS: &[(&str, &str)] = &[
+    ("surface.background", "#161b24"),
+    ("surface.canvas", "#1d232f"),
+    ("surface.page", "#1d232f"),
+    ("surface.chrome", "#212836"),
+    ("surface.lane", "#232a38"),
+    ("surface.panel", "#283040"),
+    ("surface.title", "#2c3547"),
+    ("surface.raised", "#2f384b"),
+    ("surface.control", "#343f54"),
+    ("surface.sunken", "#181e29"),
+    ("data.scope", "#141922"),
+    ("data.clip_neutral", "#424c62"),
+    ("data.luma", "#ffffff"),
+    ("text.normal", "#f0f4fa"),
+    ("text.muted", "#bcc6d8"),
+    ("text.faint", "#a3b0c6"),
+    ("text.on_accent", "#0e1117"),
+    ("text.on_strong", "#ffffff"),
+    ("line.border", "#39445b"),
+    ("line.divider", "#343f54"),
+    ("line.control_edge", "#7987a2"),
+    ("line.grip", "#6c7a94"),
+    ("line.focus", "#ffa966"),
+    ("accent.solid", "#f08636"),
+    ("accent.hover", "#f7974f"),
+    ("accent.pressed", "#db7325"),
+    ("accent.strong", "#b84508"),
+    ("accent.strong_hover", "#a13b05"),
+    ("accent.strong_pressed", "#8c3203"),
+    ("accent.soft", "#422e22"),
+    ("accent.border", "#ffa9668c"),
+    ("accent.text", "#ffa966"),
+    ("accent.on_soft", "#ffc494"),
+    ("state.hover", "#343f54"),
+    ("state.pressed", "#404d66"),
+    ("state.selected", "#3c322c"),
+    ("state.selected_hover", "#4a3b31"),
+    ("state.stripe", "#2c3547"),
+    ("state.text_selection", "#b84508"),
+    ("state.text_selection_ink", "#ffffff"),
+    ("status.warn.solid", "#f0be4a"),
+    ("overlay.caret", "#ffffff"),
+    ("overlay.ghost", "#ffffff"),
+    ("overlay.guide", "#3da5ff"),
+    ("overlay.guide_drag", "#3da5ff"),
+];
+
+/// FilmStrike's Daylight Cutting Room light palette (`craft.pro` & `craft.studio` / Light):
+/// crisp cool-paper architectural hierarchy with WCAG AA >= 5.0:1 accent text & >= 3.6:1 control edges.
+const FILMSTRIKE_LIGHT_PINS: &[(&str, &str)] = &[
+    ("surface.background", "#cfd6e2"),
+    ("surface.canvas", "#dce2ec"),
+    ("surface.page", "#edf0f6"),
+    ("surface.chrome", "#e5eaf2"),
+    ("surface.lane", "#e9edf5"),
+    ("surface.panel", "#f3f5f9"),
+    ("surface.title", "#e9edf5"),
+    ("surface.raised", "#ffffff"),
+    ("surface.control", "#e3e8f1"),
+    ("surface.sunken", "#ffffff"),
+    ("data.clip_neutral", "#c6d0e0"),
+    ("text.normal", "#161b24"),
+    ("text.muted", "#434e61"),
+    ("text.faint", "#546075"),
+    ("text.on_accent", "#ffffff"),
+    ("text.on_strong", "#ffffff"),
+    ("line.border", "#b8c2d2"),
+    ("line.divider", "#c7d0de"),
+    ("line.control_edge", "#738096"),
+    ("line.grip", "#6b778c"),
+    ("line.focus", "#b84508"),
+    ("accent.solid", "#b84508"),
+    ("accent.hover", "#a13b05"),
+    ("accent.pressed", "#8c3203"),
+    ("accent.strong", "#b84508"),
+    ("accent.strong_hover", "#a13b05"),
+    ("accent.strong_pressed", "#8c3203"),
+    ("accent.soft", "#f6e2d3"),
+    ("accent.border", "#b845088c"),
+    ("accent.text", "#ad4005"),
+    ("accent.on_soft", "#8a3204"),
+    ("state.hover", "#dde3ee"),
+    ("state.pressed", "#cfd7e6"),
+    ("state.selected", "#f4dfd0"),
+    ("state.selected_hover", "#ecd0bc"),
+    ("state.stripe", "#edf0f6"),
+    ("state.text_selection", "#b84508"),
+    ("state.text_selection_ink", "#ffffff"),
+    ("overlay.caret", "#161b24"),
+    ("overlay.ghost", "#161b24"),
+    ("overlay.guide", "#0d74ce"),
+    ("overlay.guide_drag", "#0d74ce"),
+];
+
+fn apply_pins(pins: &mut Pins, entries: &[(&str, &str)]) {
+    for &(path, hex) in entries {
+        if let (Some(token), Some(color)) = (ColorToken::from_path(path), Rgba::from_hex(hex)) {
+            pins.refs.remove(&token);
+            pins.colors.insert(token, color);
+        }
+    }
+}
+
+/// Applies FilmStrike's committed studio palette to `def`'s `apps.filmcraft` overrides.
+pub fn filmstrike_theme(def: &ThemeDef) -> ThemeDef {
+    let mut themed = def.clone();
+    if let Ok(app_id) = AppId::parse(APP_ID) {
+        let overrides = themed.apps.entry(app_id).or_default();
+        let dark_pins = if def.id.as_str() == STUDIO { FILMSTRIKE_DARKEST_PINS } else { FILMSTRIKE_DARK_PINS };
+        apply_pins(&mut overrides.pins.dark, dark_pins);
+        apply_pins(&mut overrides.pins.light, FILMSTRIKE_LIGHT_PINS);
+    }
+    themed
+}
+
+/// Cached FilmStrike-patched built-in themes, resolved once so `before_input` allocates nothing per frame.
+static BUILTIN_THEMES: LazyLock<Vec<Arc<ThemeDef>>> = LazyLock::new(|| builtins().iter().map(|def| Arc::new(filmstrike_theme(def))).collect());
+
+/// The FilmStrike theme definition for `id` (patching library themes and built-in themes alike).
+pub fn resolved_theme_def(app: &FilmcraftApp, id: &ThemeId) -> Option<Arc<ThemeDef>> {
+    if let Some(library) = app.theme.theme(id) {
+        return Some(Arc::new(filmstrike_theme(&library)));
+    }
+    BUILTIN_THEMES.iter().find(|def| &def.id == id).cloned()
 }
 
 /// The root values `app`'s window installs each frame ([`root_env`] of the suite's accepted selection and the
@@ -849,16 +1038,55 @@ mod tests {
         assert!(sizes.as_ref().is_ok_and(|s| !s.is_empty()), "{sizes:?}");
     }
 
-    /// The tokens of `theme` in `mode` with FilmCraft's pins, resolved as the window resolves them.
+    /// The tokens of `theme` in `mode` with FilmStrike's pins, resolved as the window resolves them.
     fn tokens(theme: &str, mode: Mode) -> craft::theme::Tokens {
-        use craft::theme::{AppId, Appearance, Contrast, TextSize, builtins, resolve};
+        use craft::theme::{AppId, Appearance, Contrast, TextSize, resolve};
         let app = AppId::parse(APP_ID).expect("FilmCraft's app id has the id form");
-        let themes = builtins();
         let system = craft::ui::runtime::env::system_appearance(&egui::Context::default());
         let env = root_env(&chosen(theme, mode), &system, DEFAULT_HIGHLIGHT);
-        let def = themes.iter().find(|def| &def.id == env.theme_id()).unwrap_or_else(|| panic!("{theme} is a built-in theme"));
+        let def = BUILTIN_THEMES.iter().find(|def| &def.id == env.theme_id()).unwrap_or_else(|| panic!("{theme} is a built-in theme"));
         let appearance = Appearance { mode, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
         resolve(def, appearance, Some(&app)).tokens
+    }
+
+    /// Every FilmStrike theme (Darkest, Dark, Light) meets WCAG AA text (>= 4.5:1) and non-text (>= 3.0:1) contrast
+    /// and maintains genuine tonal surface elevation and text hierarchy (no flat gray Premiere clone).
+    #[test]
+    fn filmstrike_themes_meet_wcag_aa_and_surface_hierarchy() {
+        use craft::theme::contrast_ratio;
+        for (name, theme, mode) in [("Darkest", STUDIO, Mode::Dark), ("Dark", PRO, Mode::Dark), ("Light", PRO, Mode::Light)] {
+            let c = tokens(theme, mode).color;
+            // Tonal surface hierarchy: chrome, panel, canvas, and sunken are distinct steps.
+            assert_ne!(c.surface.chrome, c.surface.panel, "{name}: chrome and panel must have tonal separation");
+            assert_ne!(c.surface.canvas, c.surface.panel, "{name}: canvas and panel must have tonal separation");
+            assert_ne!(c.surface.sunken, c.surface.panel, "{name}: sunken wells and panel must have tonal separation");
+            assert_ne!(c.surface.lane, c.surface.panel, "{name}: timeline lane and panel must have tonal separation");
+            assert_ne!(c.text.normal, c.text.muted, "{name}: normal and muted text must differ");
+            // Text contrast >= 4.5:1 on primary panel & chrome surfaces.
+            for (pair, fg, bg) in [
+                ("text.normal / panel", c.text.normal, c.surface.panel),
+                ("text.muted / panel", c.text.muted, c.surface.panel),
+                ("text.faint / panel", c.text.faint, c.surface.panel),
+                ("text.normal / chrome", c.text.normal, c.surface.chrome),
+                ("text.muted / chrome", c.text.muted, c.surface.chrome),
+                ("accent.text / panel", c.accent.text, c.surface.panel),
+                ("accent.text / chrome", c.accent.text, c.surface.chrome),
+                ("text.on_accent / accent.solid", c.text.on_accent, c.accent.solid),
+                ("text.on_strong / accent.strong", c.text.on_strong, c.accent.strong),
+            ] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(ratio >= 4.5, "{name} {pair} contrast {ratio:.2}:1 < 4.5:1");
+            }
+            // Non-text UI control edges & focus rings >= 3.0:1 (WCAG 1.4.11).
+            for (pair, fg, bg) in [
+                ("line.control_edge / panel", c.line.control_edge, c.surface.panel),
+                ("line.control_edge / sunken", c.line.control_edge, c.surface.sunken),
+                ("line.focus / panel", c.line.focus, c.surface.panel),
+            ] {
+                let ratio = contrast_ratio(fg, bg);
+                assert!(ratio >= 3.0, "{name} {pair} contrast {ratio:.2}:1 < 3.0:1");
+            }
+        }
     }
 
     /// Production drew a guide being dragged out of a ruler or moved in the guides' own colour, in every

@@ -293,7 +293,7 @@ fn playback_status(compact: bool, dropped: bool) -> craft::ui::display::Badge {
 /// The translated status, its compact mark and its tone.
 fn status_label(dropped: bool) -> (&'static str, &'static str, craft::theme::variant::Tone) {
     use craft::theme::variant::Tone;
-    if dropped { (tl!("Dropping frames"), "!", Tone::Warn) } else { (tl!("Playing in time"), "●", Tone::Good) }
+    if dropped { (tl!("Dropping frames"), "DROP", Tone::Warn) } else { (tl!("Playing in time"), "OK", Tone::Good) }
 }
 
 /// The width the status slot needs: that of the wider of the two statuses in the form shown, so the slot keeps its

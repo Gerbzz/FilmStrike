@@ -1,3 +1,4 @@
+use craft::menu::MenuBarUi;
 use craft::ui::bars::{Bar, BarBackgroundPress, BarKind, StatusMessage, StatusProgress};
 use craft::ui::contract::{Bind, BodyCx, ShowContainer as _};
 use craft::ui::dialog::Prompt;
@@ -5,7 +6,7 @@ use craft::ui::notices::NoticeCenter;
 use craft::ui::popover::DropVeil;
 use craft::ui::runtime::env::WindowKey;
 use craft::ui::sections::{DialogRole, FooterButton};
-use craft::ui::shell::{AppShell, ScreenMode};
+use craft::ui::shell::{AppShell, ScreenMode, Slot, SlotSize};
 
 use super::{FilmcraftApp, Tick, header, panels, state, updates_ui};
 use crate::i18n::{I18N, lang};
@@ -89,12 +90,20 @@ impl FilmcraftApp {
         let screen = if self.ui.fullscreen_program { ScreenMode::FullScreen } else { ScreenMode::Standard };
         let title = self.document_title();
         let show_header = self.ui.show_header;
+        let show_menu_bar = self.ui.show_menu_bar;
 
         panels::audio_fx_editor::sync(self, &ctx);
         let shown = AppShell::new(WindowKey::main())
             .screen_mode(Bind::given(screen))
             .window_title(title)
             .title_bar_if(show_header, |_: &FilmcraftApp| None, |ui, cx: &mut BodyCx<'_>, app: &mut FilmcraftApp| header::show(app, ui, cx))
+            .top(
+                Slot::new("menubar").size(SlotSize::StatusBar).visible(show_header && show_menu_bar).reveal_if(show_header && show_menu_bar),
+                |_: &FilmcraftApp| None,
+                |ui, _, app: &mut FilmcraftApp| {
+                    MenuBarUi::new(&app.menu_bar).show(ui);
+                },
+            )
             .status(
                 show_status_bar,
                 |_: &FilmcraftApp| None,
@@ -154,6 +163,7 @@ impl FilmcraftApp {
             })
             .show(ui, self);
         self.ui.fullscreen_program = shown.screen_mode == ScreenMode::FullScreen;
+        header::show_command_palette(self, ui);
         panels::keyboard::apply_pending_monitor_fullscreen(self, &ctx);
 
         let notices = NoticeCenter::new().show(ui);
@@ -242,11 +252,13 @@ impl FilmcraftApp {
         self.session.jobs.iter().rev().find(|j| !j.progress.finished.load(Ordering::Relaxed)).cloned()
     }
 
-    /// Contextual hint for the status bar (Premiere shows tool/gesture hints here).
+    /// Contextual hint for the status bar, scoped strictly to the active mode.
     fn hint_text(&self) -> String {
-        // Home has no tool: its cards and list say what they do.
-        if self.ui.mode == state::Mode::Home {
-            return String::new();
+        match self.ui.mode {
+            state::Mode::Home => return String::new(),
+            state::Mode::Import => return tl!("Browse folders or select files to import into your project.").to_string(),
+            state::Mode::Export => return tl!("Configure format and preset, then click Export or Send to Queue.").to_string(),
+            state::Mode::Edit => {}
         }
         let mac = cfg!(target_os = "macos");
         match self.ui.tool {
@@ -281,7 +293,7 @@ impl FilmcraftApp {
     pub(super) fn error_window(&mut self, ui: &mut egui::Ui) {
         let Some(msg) = self.ui_error.clone() else { return };
         let mut prompt = Prompt::new(
-            tl!("FilmCraft hit an error").to_string(),
+            tl!("FilmStrike hit an error").to_string(),
             tl!("Something went wrong while drawing the window. Your project is still open; save it to be safe.").to_string(),
         )
         .paragraph(msg)

@@ -114,6 +114,9 @@ fn rows(app: &FilmcraftApp) -> Vec<Row> {
         if c.menu.is_empty() || own(c.menu, c.id) {
             continue;
         }
+        if c.id == "app.checkForUpdates" && app.updates_disabled() {
+            continue;
+        }
         rows.push(hint(Row::new(c.menu, c.id, translate(c.label)).english(c.label)));
     }
     // File ▸ Open Recent after Open Project…: the recent projects, newest first, then Clear
@@ -128,7 +131,7 @@ fn rows(app: &FilmcraftApp) -> Vec<Row> {
     }
     // `WindowMenuRows` draws check rows into a `Ui` rather than giving model rows, so the bar's panel rows are
     // plain commands whose check state is the command's (`menus::state_of`: open or not).
-    for p in PanelKind::ALL {
+    for p in PanelKind::MENU_PANELS {
         let label = menus::panel_menu_label(p);
         rows.push(Row::new(&["Window"], menus::panel_command_id(p).as_str(), translate(label)).english(label));
     }
@@ -276,7 +279,7 @@ pub(crate) fn sync(app: &mut FilmcraftApp, ctx: &egui::Context) {
         let bar = &app.menu_bar;
         let clashes = native.sync_with(&(revision.source, revision.count, generation), || {
             let label = |english: &'static str| translate(english);
-            mac_layout(&native_quit(bar), &LayoutOptions::new("FilmCraft").label(&label))
+            mac_layout(&native_quit(bar), &LayoutOptions::new("FilmStrike").label(&label))
         });
         for clash in clashes {
             log::warn!("the {} shortcut clashes with {}: {}", clash.shortcut.portable(), clash.system, clash.resolution);

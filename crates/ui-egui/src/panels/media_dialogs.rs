@@ -842,7 +842,7 @@ fn relinked(app: &mut FilmcraftApp, result: &Value) -> Update {
 /// The Script-marks question: the relink of `params` waits for the answer.
 fn script_marks_prompt(params: Value) -> StandardPrompt {
     let path = params["path"].as_str().unwrap_or_default().to_owned();
-    StandardPrompt::custom(tl!("FilmCraft cannot confirm this is the same footage used by linked Lined Script takes."))
+    StandardPrompt::custom(tl!("FilmStrike cannot confirm this is the same footage used by linked Lined Script takes."))
         .title(tl!("Review Script marks"))
         .paragraph(tl!("If it is the same footage, confirm the relink to preserve their marks. Otherwise cancel and replace the takes in Lined Script."))
         .paragraph(path)

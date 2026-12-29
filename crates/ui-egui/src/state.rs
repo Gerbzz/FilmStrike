@@ -319,8 +319,8 @@ impl Default for TimelineView {
             v_scroll: 0.0,
             a_scroll: 0.0,
             split: 0.5,
-            video_track_h: 60.0,
-            audio_track_h: 56.0,
+            video_track_h: 48.0,
+            audio_track_h: 44.0,
             header_w: 204.0,
             show_thumbnails: true,
             thumbnail_mode: thumbnail_mode_default(),
@@ -831,6 +831,24 @@ pub struct UiState {
     /// Media Browser view state (tree, path field, Edit Columns…). See `panels::media_browser`.
     #[serde(default)]
     pub media_browser: crate::panels::media_browser::MediaBrowserUi,
+    /// Header Master Volume popover open state.
+    #[serde(skip)]
+    pub volume_popover_open: bool,
+    /// Pre-mute master gain in dB so Unmute restores the exact prior level.
+    #[serde(skip)]
+    pub volume_pre_mute_db: Option<f64>,
+    /// Header Progress popover open state.
+    #[serde(skip)]
+    pub progress_popover_open: bool,
+    /// Header Command Palette dialog open state (`Cmd+Shift+P` / `header.search`).
+    #[serde(skip)]
+    pub command_palette_open: bool,
+    /// Shared query and selection state for the header Command Palette.
+    #[serde(skip)]
+    pub command_palette_state: craft::ui::patterns::panels::PaletteState,
+    /// Recently executed commands in the Command Palette.
+    #[serde(skip)]
+    pub command_palette_recents: Vec<craft::keymap::CommandRef>,
 }
 
 /// The text layer being edited on the Program monitor: caret and selection anchor are char
@@ -968,6 +986,12 @@ impl Default for UiState {
             keys: Default::default(),
             project_panel: Default::default(),
             media_browser: Default::default(),
+            volume_popover_open: false,
+            volume_pre_mute_db: None,
+            progress_popover_open: false,
+            command_palette_open: false,
+            command_palette_state: Default::default(),
+            command_palette_recents: Vec::new(),
             fullscreen_program: false,
             cinema_was_fullscreen: false,
             cinema_prev_focus: None,

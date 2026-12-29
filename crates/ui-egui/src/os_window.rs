@@ -5,15 +5,15 @@
 
 use std::sync::OnceLock;
 
-/// Matches the `.desktop` file and hicolor icon name, so Wayland docks pick up the icon.
-pub const APP_ID: &str = "ai.storyteller.filmcraft";
+/// Matches the desktop entry and Windows AppUserModelID for FilmStrike.
+pub const APP_ID: &str = "com.pwds.filmstrike";
 
-/// The nightly channel's window/Wayland app id. The package, bundle and Launcher identity is
+/// The nightly channel's window/Wayland app id. The package and bundle identity is
 /// [`NIGHTLY_PACKAGE_ID`] instead: two different strings, both are needed.
-pub const NIGHTLY_V1_APP_ID: &str = "ai.storyteller.filmcraft.nightly-v1";
+pub const NIGHTLY_V1_APP_ID: &str = "com.pwds.filmstrike.nightly-v1";
 
-/// The Nightly package, bundle and Launcher id (also `FLATPAK_ID` inside its own sandbox).
-pub const NIGHTLY_PACKAGE_ID: &str = "ai.storyteller.filmcraft.nightly";
+/// The Nightly package and bundle id (also `FLATPAK_ID` inside its own sandbox).
+pub const NIGHTLY_PACKAGE_ID: &str = "com.pwds.filmstrike.nightly";
 
 /// Immutable startup identity. The desktop selects it before any UI/runtime service is created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,8 +92,8 @@ mod tests {
     #[test]
     fn the_package_identity_and_the_window_identity_are_two_different_strings() {
         // The bundle/package id the Launcher and macOS plist use, and the window/AUMID one.
-        assert_eq!("ai.storyteller.filmcraft.nightly-v1", NIGHTLY_V1_APP_ID);
-        assert_eq!("ai.storyteller.filmcraft.nightly", NIGHTLY_PACKAGE_ID);
+        assert_eq!("com.pwds.filmstrike.nightly-v1", NIGHTLY_V1_APP_ID);
+        assert_eq!("com.pwds.filmstrike.nightly", NIGHTLY_PACKAGE_ID);
         assert_ne!(NIGHTLY_PACKAGE_ID, NIGHTLY_V1_APP_ID);
         assert_ne!(NIGHTLY_PACKAGE_ID, APP_ID);
     }

@@ -359,16 +359,36 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         }
         let sx = cx.style_cx();
         let tokens = &sx.tokens;
-        // fx badge at the end of the name band: the warning tone for standard effects, quieter for changed intrinsics
-        if (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 40.0 {
-            // The badge stands on the clip's label fill, as the lane paints it.
-            let palette = super::label_palette(app).0;
-            let fill = palette[usize::from(info.label.unwrap_or_default().0) % palette.len()];
-            let tone = fx_badge_ink(tokens, it.has_standard_effects(), fill.into(), sx.contrast());
-            let room = Rect::from_min_max(face.name_band.min, pos2(face.name_band.max.x - tokens.space.pad.control, face.name_band.max.y));
-            cx.with_draw(|draw| {
-                let _ = draw.text(room, &TextRun::new("fx").role(TypeRole::Caption).color(sx.color(tone)).align(HAlign::End));
-            });
+        let axis = Axis::of(info.range, body);
+        // fx badge as a crisp high-contrast pill in the bottom-right of the picture area, shifted clear
+        // of any outgoing transition hatch so it never collides with clip titles or transitions.
+        if (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 48.0 && face.picture.height() >= 14.0 {
+            let pill_bg = Color32::from_rgba_unmultiplied(12, 16, 24, 215);
+            let pill_fill = craft::theme::Rgba::from(pill_bg);
+            let tone = fx_badge_ink(tokens, it.has_standard_effects(), pill_fill, sx.contrast());
+            let pill_w = 20.0;
+            let pill_h = 13.0_f32.min((face.picture.height() - 3.0).max(11.0));
+            let inset_x = tokens.space.pad.control.min(4.0);
+            let inset_y = 2.0;
+            let safe_right = if let Some(axis) = &axis {
+                tr.transitions
+                    .iter()
+                    .filter(|x| x.from == Some(it.id) || (x.start > info.range.start && x.start < info.range.end() && x.start + x.duration >= info.range.end()))
+                    .map(|x| axis.x_of(x.start) - 2.0)
+                    .fold(face.picture.max.x, f32::min)
+            } else {
+                face.picture.max.x
+            };
+            if safe_right - face.picture.min.x >= pill_w + inset_x * 2.0 {
+                let pill = Rect::from_min_max(
+                    pos2(safe_right - inset_x - pill_w, face.picture.max.y - inset_y - pill_h),
+                    pos2(safe_right - inset_x, face.picture.max.y - inset_y),
+                );
+                cx.data_shapes([Shape::rect_filled(pill.intersect(visible), 3.0, pill_bg)]);
+                cx.with_draw(|draw| {
+                    let _ = draw.text(pill, &TextRun::new("fx").role(TypeRole::Caption).color(sx.color(tone)).align(HAlign::Center));
+                });
+            }
         }
         // corner triangles where the clip reaches the media's first/last frame (no handles)
         let media_dur = app.session.project.item(it.item).map(|i| i.duration());
@@ -383,7 +403,6 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
             let tr = pos2(body.max.x, body.min.y);
             cx.data_shapes([Shape::convex_polygon(vec![tr, tr + vec2(0.0, tri), tr - vec2(tri, 0.0)], white, Stroke::NONE)]);
         }
-        let axis = Axis::of(info.range, body);
         // a nest that runs past the end of its sequence's contents: that part is empty
         if previewed.is_none()
             && let (Some(empty), Some(axis)) = (empty_end(app, it), &axis)

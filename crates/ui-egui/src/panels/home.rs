@@ -16,7 +16,7 @@ use craft::ui::contract::{
     ActivateOn, Bind, CollectionEvent, Entry as MenuEntry, Gap, Pad, PadEdges, Politeness, Props as _, RowAlign, Show as _, ShowCollection as _,
     ShowContainer as _, announce, lead_position,
 };
-use craft::ui::display::{Picture, Shade, Text};
+use craft::ui::display::{Picture, Text};
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::list::{ThumbAspect, ThumbSize};
 use craft::ui::menu::Menu;
@@ -44,12 +44,11 @@ const SOURCE_CARD_ASPECT: f32 = 16.0 / 9.0;
 /// A glyph card's glyph is this share of its picture's height, so it stands near the Demo project's poster in size.
 const SOURCE_GLYPH_SHARE: f32 = 0.7;
 
-/// The community footer: the ArtCraft wordmark, the Discord call to action and the other links on one centred line.
+/// The Home footer: the FilmStrike wordmark and FilmStrike project links on one centred line.
 /// Where the line does not fit at its links' gap it keeps one line at the tight gap rather than wrapping. Returns the
 /// link clicked.
 fn footer(ui: &mut egui::Ui, wordmark: &'static [u8], wide_id: egui::Id) -> Option<&'static str> {
     let mut clicked = None;
-    // The line's width at the links' gap, from the last pass that drew it there.
     let wide = ui.ctx().data(|d| d.get_temp::<f32>(wide_id));
     let tight = wide.is_some_and(|w| ui.available_width() < w);
     let gap = if tight { Gap::Tight } else { Gap::PageLink };
@@ -57,15 +56,12 @@ fn footer(ui: &mut egui::Ui, wordmark: &'static [u8], wide_id: egui::Id) -> Opti
         Row::new().fill_width().align(RowAlign::Center).show(ui, |ui, _| {
             let line = Row::new().gap(gap).show(ui, |ui, _| {
                 Picture::svg("FilmStrike", wordmark).show(ui);
-                Text::new(tl!("Community")).shade(Shade::Muted).show(ui);
-                for (i, (id, label, url)) in crate::links::ALL.iter().take(4).enumerate() {
-                    let text = if i == 0 { tl!("Join us on Discord") } else { crate::i18n::t(label) };
-                    let icon = ["chat", "globe", "globe", "code"][i];
-                    // The Discord call to action filled with the accent, the other links plain text with glyphs.
-                    let variant = if i == 0 { Variant::PRIMARY } else { Variant::GHOST };
-                    let button = Button::new(text)
+                let icons = ["globe", "code", "info"];
+                for (i, (id, label, url)) in crate::links::ALL.iter().enumerate() {
+                    let icon = icons.get(i).copied().unwrap_or("globe");
+                    let button = Button::new(crate::i18n::t(label))
                         .icon(IconSpec::svg(IconId::new(icon)))
-                        .variant(variant)
+                        .variant(Variant::GHOST)
                         .size(ControlSize::Sm)
                         .tooltip(*url)
                         .automation_key(format!("home.link.{}", id.trim_start_matches("help.")));

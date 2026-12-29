@@ -32,7 +32,7 @@ jobs:
       - name: Verify reproducible derived icons
         run: git diff --exit-code -- assets/branding
       - uses: dtolnay/rust-toolchain@stable
-      - name: Native package tests
-        run: cargo test --locked -p filmcraft -p filmcraft-cli
+      - name: Native package & UI integration tests
+        run: cargo test --locked -p filmcraft -p filmcraft-cli -p filmcraft-ui-egui --lib
       - name: Build native packages
         run: cargo build --locked -p filmcraft -p filmcraft-cli

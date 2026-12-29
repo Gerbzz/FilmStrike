@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FilmStrike — Native Rust video editor and headless CLI for Windows</title>
+  <meta name="description" content="Your footage. Your timeline. Edit multi-track video, grade with live scopes, apply .fcgt templates, and automate YouTube exports with FilmStrike and filmcraft-cli.">
+  <link rel="canonical" href="https://gerbzz.github.io/FilmStrike/">
+  <meta property="og:title" content="FilmStrike — Native Rust video editor and headless CLI">
+  <meta property="og:description" content="Multi-track timeline editing, live color scopes, keyframe curves, .fcgt graphics templates, and JSONL CLI automation for Windows x64.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://gerbzz.github.io/FilmStrike/">
+  <meta property="og:image" content="https://gerbzz.github.io/FilmStrike/assets/filmstrike-assembly.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#080b12">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="assets/app-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="nv-body">
+  <a class="nv-skip" href="#nv-main">Skip to content</a>
+
+  <canvas id="strike-canvas" class="nv-canvas" aria-hidden="true"></canvas>
+
+  <div class="nv-canvas-tip" id="nv-canvas-tip" role="status" aria-live="polite" aria-hidden="true">
+    <div class="nv-canvas-tip-head">
+      <span class="nv-canvas-tip-dot" id="nv-canvas-tip-dot" aria-hidden="true"></span>
+      <span class="nv-canvas-tip-title" id="nv-canvas-tip-title"></span>
+    </div>
+    <span class="nv-canvas-tip-sub" id="nv-canvas-tip-sub"></span>
+  </div>
+
+  <header class="nv-chrome">
+    <a href="#ch-hero" class="nv-brand" id="nv-brand" aria-label="FilmStrike home">
+      <img src="assets/app-logo.png" alt="" width="38" height="38">
+      <span class="nv-brand-text">FilmStrike</span>
+    </a>
+    <nav class="nv-links" aria-label="Primary">
+      <a href="#ch-timeline" id="nv-scroll-down">Gallery</a>
+      <a href="#ch-demos">Workspace</a>
+      <a href="#ch-ecosystem">Inside FilmStrike</a>
+      <a href="#ch-download">Download</a>
+    </nav>
+    <a class="nv-repository" href="https://github.com/Gerbzz/FilmStrike">
+      GitHub
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg>
+    </a>
+    <button
+      type="button"
+      class="nv-menu-pill"
+      id="nv-about-btn"
+      aria-label="Open site menu"
+      aria-expanded="false"
+      aria-controls="nv-about-card"
+      aria-haspopup="dialog"
+    >
+      <span class="nv-menu-bars" aria-hidden="true">
+        <span></span>
+        <span></span>
+      </span>
+    </button>
+  </header>
+
+  <div class="nv-overlay-backdrop" id="nv-about-backdrop" aria-hidden="true"></div>
+  <div class="nv-about-card" id="nv-about-card" role="dialog" aria-modal="true" aria-label="About FilmStrike" inert>
+    <div class="nv-about-head">
+      <span class="nv-about-kicker">About FilmStrike</span>
+      <button type="button" class="nv-icon-close" id="nv-about-close" aria-label="Close about panel">&times;</button>
+    </div>
+    <h2 class="nv-about-title">Your footage. Your timeline.</h2>
+    <p class="nv-about-copy">
+      A native Rust desktop video editor and headless CLI (<code>filmcraft-cli</code>) built over upstream FilmCraft, with isolated <code>%APPDATA%\FilmStrike</code> storage, <code>.fcgt</code> graphics templates, and legacy <code>.cstrike</code> import.
+    </p>
+    <nav class="nv-about-nav" aria-label="On this page">
+      <ul>
+        <li><a href="#ch-timeline">Gallery</a></li>
+        <li><a href="#ch-demos">Workspace</a></li>
+        <li><a href="#ch-ecosystem">Inside FilmStrike</a></li>
+        <li><a href="#ch-download">Download</a></li>
+      </ul>
+    </nav>
+    <div class="nv-about-actions">
+      <a class="nv-glass-btn nv-glass-btn-orange" id="drawer-download-btn" href="https://github.com/Gerbzz/FilmStrike/releases/latest" target="_blank" rel="noopener">Download for Windows x64</a>
+      <button type="button" class="nv-glass-btn" id="nv-open-chapters-from-about">Chapters</button>
+      <button type="button" class="nv-glass-btn" id="nv-open-index-btn">Project index</button>
+    </div>
+    <nav class="nv-about-nav" aria-label="Project links">
+      <span class="nv-about-nav-label">Repository &amp; Verification</span>
+      <ul>
+        <li><a href="https://github.com/Gerbzz/FilmStrike" target="_blank" rel="noopener">Source on GitHub</a></li>
+        <li><a href="https://github.com/Gerbzz/FilmStrike/releases/latest" target="_blank" rel="noopener">Latest Release</a></li>
+        <li><a href="https://github.com/Gerbzz/FilmStrike/blob/main/SOURCE_SCOPE.md" target="_blank" rel="noopener">Source Scope</a></li>
+        <li><a href="https://github.com/Gerbzz/FilmStrike/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">Attribution &amp; Licenses</a></li>
+      </ul>
+    </nav>
+    <div class="nv-about-foot">
+      <img src="assets/pwds-logo-orange.svg" alt="ProWebDevSolutions" class="nv-foot-logo" width="60" height="26" loading="eager">
+      <span class="nv-about-legal">Part of the PWDS Strike Suite (@Gerbzz). Built over upstream FilmCraft (MIT OR Apache-2.0); Windows releases ship with SHA256SUMS.txt and build-manifest.json.</span>
+    </div>
+  </div>
+
+  <button
+    type="button"
+    class="nv-progress-pill"
+    id="nv-chapters-btn"
+    aria-label="Open chapters"
+    aria-expanded="false"
+    aria-controls="nv-chapters-drawer"
+    aria-haspopup="dialog"
+  >
+    <span class="nv-pill-track" aria-hidden="true">
+      <span class="nv-pill-fill" id="nv-pill-fill"></span>
+    </span>
+    <span class="nv-pill-ticks" aria-hidden="true">
+      <span class="nv-pill-dot is-active" data-pill-ch="1"></span>
+      <span class="nv-pill-dot" data-pill-ch="2"></span>
+      <span class="nv-pill-dot" data-pill-ch="3"></span>
+    </span>
+  </button>
+
+  <div class="nv-overlay-backdrop" id="nv-chapters-backdrop" aria-hidden="true"></div>
+  <div class="nv-chapters-drawer" id="nv-chapters-drawer" role="dialog" aria-modal="true" aria-label="Page chapters" inert>
+    <div class="nv-drawer-head">
+      <span class="nv-drawer-heading">Chapters</span>
+      <button type="button" class="nv-icon-close" id="nv-chapters-close" aria-label="Close chapters drawer">&times;</button>
+    </div>
+
+    <ol class="nv-chapter-list">
+      <li class="nv-chapter-item is-active" data-drawer-ch="1">
+        <button type="button" class="nv-chapter-jump" data-jump="#ch-timeline">
+          <span class="nv-chapter-num">1</span>
+          <span class="nv-chapter-name">Gallery and editor captures</span>
+        </button>
+        <div class="nv-chapter-bar" aria-hidden="true">
+          <div class="nv-chapter-bar-fill" id="nv-ch-bar-1"></div>
+        </div>
+      </li>
+
+      <li class="nv-chapter-item" data-drawer-ch="2">
+        <button type="button" class="nv-chapter-jump" data-jump="#ch-demos">
+          <span class="nv-chapter-num">2</span>
+          <span class="nv-chapter-name">Workspace, templates, and CLI</span>
+        </button>
+        <div class="nv-chapter-bar" aria-hidden="true">
+          <div class="nv-chapter-bar-fill" id="nv-ch-bar-2"></div>
+        </div>
+      </li>
+
+      <li class="nv-chapter-item" data-drawer-ch="3">
+        <button type="button" class="nv-chapter-jump" data-jump="#ch-ecosystem">
+          <span class="nv-chapter-num">3</span>
+          <span class="nv-chapter-name">Inside FilmStrike and downloads</span>
+        </button>
+        <div class="nv-chapter-bar" aria-hidden="true">
+          <div class="nv-chapter-bar-fill" id="nv-ch-bar-3"></div>
+        </div>
+      </li>
+    </ol>
+
+    <div class="nv-drawer-foot">
+      <img src="assets/pwds-logo-orange.svg" alt="ProWebDevSolutions" class="nv-foot-logo" width="60" height="26" loading="eager">
+      <span class="nv-drawer-legal">FilmStrike &middot; Windows x64 &middot; Donor MIT / Apache-2.0</span>
+    </div>
+  </div>
+
+  <main id="nv-main" class="nv-main">
+    <section class="nv-section nv-hero" id="ch-hero" data-tint="obsidian" data-chapter-id="0">
+      <div class="nv-hero-art" aria-hidden="true">
+        <div class="nv-orbit">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+        <img src="assets/app-logo.png" width="174" height="174" alt="">
+      </div>
+      <div class="nv-hero-inner">
+        <h1 class="nv-hero-title">Your footage. Your timeline.</h1>
+        <p class="nv-hero-sub">Cut multi-track video, grade with live scopes and 3D LUTs, apply vector templates, or drive headless YouTube exports from <code>filmcraft-cli</code>.</p>
+        <div class="nv-hero-actions">
+          <a class="nv-cta-primary" id="hero-download-btn" href="https://github.com/Gerbzz/FilmStrike/releases/latest">
+            <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M1 1h7v7H1zM10 1h7v7h-7zM1 10h7v7H1zM10 10h7v7h-7z"/></svg>
+            Download for Windows x64
+          </a>
+          <a class="nv-scroll-pill" href="#ch-timeline">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"/><path d="M5 10l2.2-2.2L9.5 10l1.5-1.5L13 10.5"/></svg>
+            Explore gallery <span>06</span>
+          </a>
+        </div>
+        <p class="nv-hero-meta">Native Rust &amp; wgpu &nbsp;&middot;&nbsp; Windows x64<span id="nv-version"> &nbsp;&middot;&nbsp; v0.21.3</span></p>
+      </div>
+    </section>
+
+    <section class="nv-section nv-timeline-wrap" id="ch-timeline" data-tint="slate" data-chapter-id="1" aria-label="FilmStrike gallery">
+      <div class="nv-timeline-sticky">
+        <div class="nv-focal-stage" id="nv-focal-stage">
+          <figure class="nv-focal-figure">
+            <button type="button" class="nv-plate-trigger nv-vitrine-trigger" id="nv-focal-btn" data-open-id="filmstrike-assembly" aria-label="Open capture in detail" aria-haspopup="dialog">
+              <span class="nv-vitrine-case" id="nv-focal-vitrine">
+                <span class="nv-vitrine-glow" aria-hidden="true"></span>
+                <img id="nv-focal-img" src="assets/filmstrike-assembly.png" alt="Assembly workspace with Source and Program monitors, project media bin, three-track timeline, and LUFS loudness meters" width="2400" height="1500">
+              </span>
+            </button>
+            <figcaption class="nv-caption">
+              <div class="nv-caption-primary">
+                <button type="button" class="nv-caption-link" id="nv-focal-title-link" data-open-id="filmstrike-assembly">Assembly workspace</button>
+                <button type="button" class="nv-motion-toggle" id="nv-motion-toggle" hidden>Show still</button>
+              </div>
+              <p class="nv-narrative-text" id="nv-focal-narrative">Dual Source and Program monitors beside project bins, multi-track video/audio lanes, and live BS.1770 / R128 loudness meters.</p>
+            </figcaption>
+          </figure>
+          <nav class="nv-scrubber" id="nv-scrubber" aria-label="Capture gallery">
+            <div class="nv-scrubber-inner">
+              <div class="nv-scrubber-top">
+                <button type="button" class="nv-scrub-arrow" id="nv-scrub-prev" aria-label="Previous capture">&larr;</button>
+                <div
+                  class="nv-scrubber-track"
+                  id="nv-scrubber-track"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="Select a capture"
+                  aria-valuemin="1"
+                  aria-valuemax="6"
+                  aria-valuenow="1"
+                  aria-valuetext="Assembly workspace"
+                >
+                  <div class="nv-scrubber-fill" id="nv-scrubber-fill"></div>
+                  <span class="nv-scrubber-thumb" id="nv-scrubber-thumb" aria-hidden="true"></span>
+                </div>
+                <button type="button" class="nv-scrub-arrow" id="nv-scrub-next" aria-label="Next capture">&rarr;</button>
+              </div>
+              <div class="nv-scrubber-stops" id="nv-scrubber-stops">
+                <button type="button" class="nv-scrub-stop is-active" data-stop-idx="0"><span>01</span><em>Assembly</em></button>
+                <button type="button" class="nv-scrub-stop" data-stop-idx="1"><span>02</span><em>Color</em></button>
+                <button type="button" class="nv-scrub-stop" data-stop-idx="2"><span>03</span><em>Demo</em></button>
+                <button type="button" class="nv-scrub-stop" data-stop-idx="3"><span>04</span><em>Scopes</em></button>
+                <button type="button" class="nv-scrub-stop" data-stop-idx="4"><span>05</span><em>Keyframes</em></button>
+                <button type="button" class="nv-scrub-stop" data-stop-idx="5"><span>06</span><em>Export</em></button>
+              </div>
+            </div>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <section class="nv-section nv-monument-section" id="ch-demos" data-tint="prussian" data-chapter-id="2">
+      <h2 class="nv-chapter-statement">Desktop editor and headless CLI</h2>
+      <div class="nv-vitrine-pair">
+        <div class="nv-vitrine-item">
+          <button type="button" class="nv-plate-trigger nv-pair-vitrine" data-open-id="filmstrike-editor-demo" aria-label="Inspect procedural demo editor workspace">
+            <img src="assets/filmstrike-editor-demo.png" alt="FilmStrike procedural sunset demo showing media bins, Program monitor, and synchronized video and audio tracks" width="1500" height="900" loading="lazy">
+          </button>
+          <div class="nv-caption">
+            <h3>Built for instant timeline work</h3>
+            <p>Launch <strong>filmstrike.exe</strong> with <code>--demo</code> to test the procedural timeline immediately, or pass a <code>.fcproj</code> or legacy <code>.cstrike</code> file as a positional argument.</p>
+          </div>
+          <div class="nv-cursor-bar" id="nv-feature-bar" role="group" aria-label="Explore FilmStrike capabilities">
+            <p class="nv-cursor-heading">Core workflows &amp; formats</p>
+            <button type="button" class="nv-cursor-chip is-active" data-feature-chip="filmstrike-assembly">Assembly</button>
+            <button type="button" class="nv-cursor-chip" data-feature-chip="filmstrike-color-panel">Color &amp; LUTs</button>
+            <button type="button" class="nv-cursor-chip" data-feature-chip="filmstrike-keyframes">Keyframes</button>
+            <button type="button" class="nv-cursor-chip" data-feature-chip="cli-automation">JSONL CLI</button>
+            <button type="button" class="nv-cursor-chip" data-feature-chip="dcn-templates">.fcgt Templates</button>
+            <button type="button" class="nv-cursor-chip" data-feature-chip="legacy-cstrike">.cstrike Import</button>
+            <p class="nv-cursor-note" id="nv-feature-note" aria-live="polite">Dual Source and Program monitors with project bins, multi-track video/audio lanes, and real-time BS.1770 loudness metering.</p>
+          </div>
+        </div>
+        <figure class="nv-vitrine-item">
+          <button type="button" class="nv-plate-trigger nv-pair-vitrine" data-open-id="filmstrike-export" aria-label="Inspect export mode and encoding settings">
+            <img src="assets/filmstrike-export.png" alt="FilmStrike Export workspace with Media File and YouTube presets and H.264 MP4 encoding settings" width="2400" height="1500" loading="lazy">
+          </button>
+          <figcaption class="nv-caption">
+            <h3>Scriptable assembly and delivery</h3>
+            <p>Automate sequence assembly, apply bundled 16:9 and 9:16 Shorts <code>.fcgt</code> graphics templates, and export H.264, ProRes, DNxHR, or NVENC streams with <strong>filmcraft-cli.exe</strong>.</p>
+            <p>Settings, autosaves, and recovery journals stay isolated in <strong>%APPDATA%\FilmStrike</strong>, with upstream update checks permanently disabled.</p>
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="nv-section nv-sphere-section" id="ch-ecosystem" data-tint="indigo" data-chapter-id="3">
+      <div class="nv-sphere-stage" id="ch-sphere">
+        <div class="nv-sphere-editorial">
+          <h2 class="nv-sphere-statement">Inside FilmStrike</h2>
+          <p>Explore the 6 workspaces, layered pure-Rust engine crates, clean-room codecs, NLE interchange formats, and CLI automation powering FilmStrike.</p>
+          <p class="nv-sphere-controls-note">Drag to rotate. Hover to hold a plate still, or select it to inspect specs.</p>
+          <a class="nv-scroll-pill" href="#ch-download">Browse all 18 entries</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="nv-section nv-archive-section" id="ch-download" data-tint="obsidian" data-chapter-id="3">
+      <div class="nv-archive-inner">
+        <div class="nv-archive-header">
+          <h2 class="nv-archive-title">Project index</h2>
+          <div class="nv-filter-bar" id="nv-filter-bar" role="group" aria-label="Filter entries"></div>
+        </div>
+        <ol class="nv-catalogue-list" id="nv-catalogue-list"></ol>
+      </div>
+
+      <div class="nv-closing-cta">
+        <h2 class="nv-closing-statement">Start cutting on Windows</h2>
+        <p>Extract the portable ZIP and open <strong>filmstrike.exe</strong>, or run <strong>filmcraft-cli.exe</strong> alongside the bundled <code>.fcgt</code> graphics templates. Zero external codec packs required.</p>
+        <div class="nv-release-actions">
+          <a class="nv-cta-primary nv-cta-lg" id="closing-download-btn" href="https://github.com/Gerbzz/FilmStrike/releases/latest" target="_blank" rel="noopener">
+            Download FilmStrike for Windows x64
+          </a>
+          <a class="nv-scroll-pill nv-cta-lg" href="https://github.com/Gerbzz/FilmStrike" target="_blank" rel="noopener">
+            Explore Repository
+          </a>
+        </div>
+
+        <p class="nv-release-meta" id="release-meta">
+          v0.21.3 &middot; Windows x64 ZIP from GitHub Releases &middot; Donor MIT / Apache-2.0
+        </p>
+
+        <details class="nv-verify-disclosure">
+          <summary>Check your download (SHA-256)</summary>
+          <div class="nv-verify-body">
+            <p>Run this command in PowerShell from your download folder and compare the lowercase hash against <code>SHA256SUMS.txt</code> or <code>build-manifest.json</code> on the same release.</p>
+            <div class="nv-code-row">
+              <code id="verify-cmd">Get-FileHash .\FilmStrike-windows-x64.zip -Algorithm SHA256</code>
+              <button type="button" class="nv-copy-btn" id="copy-verify-btn">Copy</button>
+            </div>
+            <p class="nv-verify-links">
+              <a href="https://github.com/Gerbzz/FilmStrike/releases/latest" target="_blank" rel="noopener">Download SHA256SUMS.txt &amp; build-manifest.json</a>
+              <a href="https://github.com/Gerbzz/FilmStrike/blob/main/SOURCE_SCOPE.md" target="_blank" rel="noopener">Source Scope &amp; Reproducibility</a>
+              <a href="https://github.com/Gerbzz/FilmStrike/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">Attribution &amp; License Boundary</a>
+            </p>
+          </div>
+        </details>
+      </div>
+
+      <footer class="nv-footer">
+        <div class="nv-footer-inner">
+          <div class="nv-footer-brand">
+            <a href="#ch-hero" class="nv-footer-logo-link" aria-label="Back to top">
+              <img src="assets/pwds-logo-orange.svg" alt="ProWebDevSolutions" width="76" height="33" loading="eager">
+            </a>
+            <p class="nv-footer-sub">Built in Rust by ProWebDevSolutions (<a href="https://github.com/Gerbzz" target="_blank" rel="noopener">@Gerbzz</a>)</p>
+          </div>
+
+          <nav class="nv-footer-nav" aria-label="FilmStrike GitHub and release links">
+            <a href="https://github.com/Gerbzz/FilmStrike" target="_blank" rel="noopener">GitHub Repository</a>
+            <a href="https://github.com/Gerbzz/FilmStrike/releases" target="_blank" rel="noopener">Windows Releases</a>
+            <a href="https://github.com/Gerbzz/FilmStrike/actions" target="_blank" rel="noopener">Windows CI Builds</a>
+            <a href="https://github.com/Gerbzz/FilmStrike/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener">Attribution &amp; Licenses</a>
+          </nav>
+
+          <p class="nv-footer-legal">
+            Donor FilmCraft crates (<a href="https://github.com/storytold/filmcraft" target="_blank" rel="noopener">storytold/filmcraft</a>) retain their <a href="https://github.com/Gerbzz/FilmStrike/blob/main/LICENSE-MIT" target="_blank" rel="noopener">MIT</a> / <a href="https://github.com/Gerbzz/FilmStrike/blob/main/LICENSE-APACHE" target="_blank" rel="noopener">Apache-2.0</a> terms. Official Windows packages are built on GitHub Actions with SHA-256 release manifests and optional Azure Artifact Signing.
+          </p>
+        </div>
+      </footer>
+    </section>
+
+  </main>
+
+  <dialog class="nv-modal" id="nv-plate-modal" closedby="any" aria-labelledby="nv-modal-title">
+    <div class="nv-modal-shell">
+      <button type="button" class="nv-icon-close" id="nv-modal-close" aria-label="Close details" autofocus>&times;</button>
+      <div class="nv-modal-media" id="nv-modal-media">
+        <div class="nv-modal-mat" id="nv-modal-mat">
+          <span class="nv-modal-spotlight" id="nv-modal-spotlight" aria-hidden="true"></span>
+          <img id="nv-modal-img" src="assets/app-logo.png" alt="" width="512" height="512">
+        </div>
+        <div class="nv-modal-media-toggle" id="nv-modal-media-toggle" hidden>
+          <button type="button" class="nv-media-tab is-active" data-view="preview">Capture</button>
+          <button type="button" class="nv-media-tab" data-view="icon">FilmStrike Badge</button>
+        </div>
+        <p class="nv-modal-plate-note" id="nv-modal-plate-note"></p>
+      </div>
+
+      <div class="nv-modal-body">
+        <div class="nv-modal-top">
+          <span class="nv-modal-index" id="nv-modal-index">Module 01 of 18</span>
+        </div>
+
+        <h2 class="nv-modal-title" id="nv-modal-title">FilmStrike</h2>
+        <p class="nv-modal-meta" id="nv-modal-meta">Rust Crate &middot; Pure Rust / wgpu</p>
+
+        <p class="nv-modal-headline" id="nv-modal-headline"></p>
+        <p class="nv-modal-about" id="nv-modal-about"></p>
+
+        <ul class="nv-modal-features" id="nv-modal-features"></ul>
+
+        <dl class="nv-modal-specs" id="nv-modal-specs"></dl>
+
+        <div class="nv-modal-foot">
+          <button type="button" class="nv-step-btn" id="nv-modal-prev">&larr; Prev</button>
+          <span class="nv-step-counter" id="nv-modal-counter">01 / 18</span>
+          <button type="button" class="nv-step-btn" id="nv-modal-next">Next &rarr;</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

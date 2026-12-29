@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="154" viewBox="0 0 960 154" role="img" aria-labelledby="title desc">
+  <title id="title">Three core workflows in FilmStrike</title>
+  <desc id="desc">Edit on a multi-track timeline, grade with live scopes and LUTs, or automate assembly and YouTube exports via filmcraft-cli.</desc>
+  <defs>
+    <linearGradient id="base" x2="1" y2=".35">
+      <stop stop-color="#0d1522"/>
+      <stop offset=".55" stop-color="#0f1726"/>
+      <stop offset="1" stop-color="#0c1420"/>
+    </linearGradient>
+    <radialGradient id="cyan">
+      <stop stop-color="#06b6d4" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="slateBlue">
+      <stop stop-color="#38bdf8" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="edge"><rect x="1" y="1" width="958" height="152" rx="22"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <path fill="url(#base)" d="M0 0h960v154H0z"/>
+    <ellipse fill="url(#cyan)" cx="160" cy="44" rx="183" ry="110"/>
+    <ellipse fill="url(#slateBlue)" cx="480" cy="39" rx="180" ry="119"/>
+    <ellipse fill="url(#cyan)" cx="800" cy="42" rx="156" ry="109"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".17" d="M320 39v76m320-76v76"/>
+    <g fill="none" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke="#22d3ee">
+        <rect x="125" y="37" width="32" height="14" rx="4"/>
+        <rect x="165" y="37" width="30" height="14" rx="4"/>
+        <rect x="135" y="58" width="52" height="14" rx="4"/>
+        <path stroke="#a5f3fc" d="M156 27v51m-6-51h12"/>
+      </g>
+      <g stroke="#7dd3fc">
+        <path d="M447 38h38m14 0h14"/>
+        <circle cx="492" cy="38" r="6" fill="#0f1726"/>
+        <path d="M447 54h14m14 0h38"/>
+        <circle cx="468" cy="54" r="6" fill="#0f1726"/>
+        <path d="M447 70h42m14 0h10"/>
+        <circle cx="496" cy="70" r="6" fill="#0f1726"/>
+      </g>
+      <g stroke="#22d3ee">
+        <rect x="769" y="30" width="62" height="48" rx="9"/>
+        <path d="M784 46l10 8-10 8m18 0h14"/>
+      </g>
+    </g>
+    <g text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="600" fill="#f4faff">
+      <text x="160" y="122">Edit</text>
+      <text x="480" y="122">Grade</text>
+      <text x="800" y="122">Automate</text>
+    </g>
+  </g>
+  <rect x="1" y="1" width="958" height="152" rx="22" stroke="#2c3e52" stroke-width="2" fill="none"/>
+</svg>

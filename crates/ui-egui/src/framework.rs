@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 #[cfg(not(target_arch = "wasm32"))]
 use craft::host::target::Backend;
 use craft::host::target::ShellInfo;
-use craft::host::{AppInfo, Host};
+use craft::host::{AppIconSource, AppInfo, Host};
 use craft::keymap::Overrides;
 use craft::ui::InstallSpec;
 use craft::ui::fonts::{I18nScripts, UiFonts};
@@ -49,7 +49,7 @@ fn install_host(ctx: &Context, files: Arc<dyn craft::host::Files>) {
     if Host::try_of_ctx(ctx).is_none() {
         // The app icon: dialogs show it beside the name.
         Host::builder(AppInfo { id: "filmcraft", name: "FilmStrike", version: env!("CARGO_PKG_VERSION") })
-            .icon_png(include_bytes!("../../../assets/branding/ClipStrike.png"))
+            .app_icon(AppIconSource::new(include_bytes!("../../../assets/branding/ClipStrike.png")))
             .files(files)
             .install(ctx);
     }

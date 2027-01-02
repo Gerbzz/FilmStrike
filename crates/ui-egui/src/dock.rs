@@ -212,8 +212,7 @@ pub fn display_name(name: &str) -> &str {
     filmcraft_engine::shortcuts::panel_label(name)
 }
 
-pub const WORKSPACES: [&str; 9] =
-    ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "All Panels"];
+pub const WORKSPACES: [&str; 9] = ["Editing", "Assembly", "Color", "Effects", "Audio", "Captions and Graphics", "Lined Script", "Vertical", "All Panels"];
 
 /// The user's workspaces file, beside `preferences.json` in the data directory.
 pub const WORKSPACES_FILE: &str = "workspaces.json";

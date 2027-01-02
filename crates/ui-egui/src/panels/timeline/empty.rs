@@ -19,12 +19,16 @@ pub(crate) fn show(app: &mut FilmcraftApp, ui: &mut Ui) {
     let has_sequence = app.session.project.items.values().any(|i| matches!(i.kind, filmcraft_project::ItemKind::Sequence(_)));
     let mut open_demo = false;
     {
-        let demo = Button::new(tl!("Open Demo Project")).variant(Variant::PRIMARY).automation_key("timeline.openDemo");
-        let mut notice = crate::panels::empty_state(tl!("Drop media here to create sequence.")).content(demo, |out| open_demo = out.clicks > 0);
-        if has_sequence {
-            notice = notice.content(Text::new(tl!("Double-click a sequence in the Project panel to open it here.")).shade(Shade::Muted), |_| {});
-        }
-        notice.show(ui);
+        use craft::ui::contract::ShowContainer as _;
+        let scope = crate::appearance::cta_theme_scope(ui);
+        craft::ui::layout_components::Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(ui, |ui, _| {
+            let demo = Button::new(tl!("Open Demo Project")).variant(Variant::PRIMARY).automation_key("timeline.openDemo");
+            let mut notice = crate::panels::empty_state(tl!("Drop media here to create sequence.")).content(demo, |out| open_demo = out.clicks > 0);
+            if has_sequence {
+                notice = notice.content(Text::new(tl!("Double-click a sequence in the Project panel to open it here.")).shade(Shade::Muted), |_| {});
+            }
+            notice.show(ui);
+        });
     }
     // As File ▸ New ▸ Demo Project, which asks about unsaved changes first.
     if open_demo && let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.openDemoProject", json!({})) {

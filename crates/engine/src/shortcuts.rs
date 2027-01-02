@@ -442,11 +442,7 @@ fn read_legacy(path: &Path) -> std::result::Result<PresetFile, String> {
 fn import_name(name: &str) -> String {
     let name = name.trim();
     let name = if name.is_empty() { "Imported" } else { name };
-    if BUILTIN_PRESETS.contains(&name) || name.eq_ignore_ascii_case(LEGACY_DEFAULT_PRESET) {
-        format!("{name} (Imported)")
-    } else {
-        name.to_string()
-    }
+    if BUILTIN_PRESETS.contains(&name) || name.eq_ignore_ascii_case(LEGACY_DEFAULT_PRESET) { format!("{name} (Imported)") } else { name.to_string() }
 }
 
 fn write_text(path: &Path, text: &str) -> std::result::Result<(), String> {

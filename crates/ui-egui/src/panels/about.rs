@@ -97,18 +97,14 @@ pub(crate) fn wordmark() -> AboutImage {
 pub(crate) fn info() -> AboutInfo {
     let globe = || IconId::new("globe");
     let code = || IconId::new("code");
-    AboutInfo::new(
-        crate::os_window::name(),
-        tl!("A clean-room, pure-Rust non-linear video editor.").to_owned(),
-        crate::os_window::display_version(),
-    )
-    .mark(wordmark())
-    .links([
-        AboutLink::new(tl!("FilmStrike Website").to_owned(), links::WEBSITE).icon(globe()),
-        AboutLink::new(tl!("FilmStrike on GitHub").to_owned(), links::GITHUB).icon(code()),
-        AboutLink::new(tl!("Report an issue").to_owned(), links::ISSUES).icon(code()),
-    ])
-    .built_with(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).").to_owned())
+    AboutInfo::new(crate::os_window::name(), tl!("A clean-room, pure-Rust non-linear video editor.").to_owned(), crate::os_window::display_version())
+        .mark(wordmark())
+        .links([
+            AboutLink::new(tl!("FilmStrike Website").to_owned(), links::WEBSITE).icon(globe()),
+            AboutLink::new(tl!("FilmStrike on GitHub").to_owned(), links::GITHUB).icon(code()),
+            AboutLink::new(tl!("Report an issue").to_owned(), links::ISSUES).icon(code()),
+        ])
+        .built_with(tl!("MIT OR Apache-2.0. Fonts: Inter, Noto Serif and JetBrains Mono (SIL OFL 1.1).").to_owned())
 }
 
 /// The contributor and model credits baked in at build time.

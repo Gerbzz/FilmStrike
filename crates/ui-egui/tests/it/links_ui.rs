@@ -42,11 +42,7 @@ fn community_links_everywhere() {
     d.frames(3);
     {
         use egui_kittest::kittest::Queryable as _;
-        for (label, url) in [
-            ("FilmStrike Website", links::WEBSITE),
-            ("FilmStrike on GitHub", links::GITHUB),
-            ("Report an issue", links::ISSUES),
-        ] {
+        for (label, url) in [("FilmStrike Website", links::WEBSITE), ("FilmStrike on GitHub", links::GITHUB), ("Report an issue", links::ISSUES)] {
             d.harness.query_by_label(label).unwrap_or_else(|| panic!("About lists {label}")).click();
             crate::support::step(&mut d.harness, |_| {});
             let output = craft::ui::runtime::frame::take_output(&d.harness.ctx);

@@ -101,10 +101,7 @@ pub(crate) fn command_states(app: &FilmcraftApp, states: &mut craft::ui::runtime
     use craft::keymap::CommandRef;
     use craft::ui::runtime::commands::CommandState;
     let prefs = &app.session.prefs.media_browser;
-    for (id, checked) in [
-        ("mediaBrowser.menu.importAsImageSequence", prefs.import_as_image_sequence),
-        ("mediaBrowser.menu.hoverScrub", prefs.hover_scrub),
-    ] {
+    for (id, checked) in [("mediaBrowser.menu.importAsImageSequence", prefs.import_as_image_sequence), ("mediaBrowser.menu.hoverScrub", prefs.hover_scrub)] {
         states.set(CommandRef::new(id), CommandState::new().checked(checked));
     }
     states.set(CommandRef::new("mediaBrowser.clearRecent"), CommandState::new().enabled(!prefs.recent.is_empty()));

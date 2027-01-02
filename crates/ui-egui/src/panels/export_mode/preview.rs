@@ -197,7 +197,7 @@ pub(super) fn preview_column(app: &mut FilmcraftApp, ui: &mut egui::Ui, seq_id: 
                 overrides.values.set(craft::ui::buttons::ControlPlace::PageCommit);
             };
             craft::ui::runtime::env::with_env(ui, place, |ui| {
-                Row::new().fill_width().align(RowAlign::End).show(ui, |ui, _| {
+                Row::new().fill_width().align(RowAlign::End).theme(crate::appearance::cta_theme_scope(ui)).show(ui, |ui, _| {
                     // Choosing to burn the captions in leaves the keyboard at the export controls.
                     let queue = Button::new(tl!("Send to Queue"))
                         .variant(craft::ui::buttons::PILL_OUTLINE)

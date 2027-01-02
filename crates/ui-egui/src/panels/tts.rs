@@ -264,7 +264,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     Panel::new(tl!("Text to Speech"))
         .footer_edge(FooterEdge::Spaced)
         .footer(|ui, _| {
-            Row::new().fill_width().show(ui, |ui, _| {
+            Row::new().fill_width().theme(crate::appearance::cta_theme_scope(ui)).show(ui, |ui, _| {
                 // While a narration is synthesized the button says so, its glyph kept and dimmed, as production's.
                 if Button::new(if busy { tl!("Synthesizing…") } else { tl!("Preview") }).icon(IconId::new("play_filled"))
                     .enabled(can_say).sizing(Sizing::FillWidth).automation_key("tts.preview").show(ui).clicked() {

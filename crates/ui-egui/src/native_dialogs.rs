@@ -279,9 +279,9 @@ impl FileDialog {
             }
             Self::OpenFile { filter, exts } => with_filter(PickRequest::open("import"), &filter, &exts),
             Self::OpenProject => PickRequest::open("project").filter(tl!("FilmStrike Project"), &["fcproj"]),
-            Self::SaveProject { name } => {
-                suggest_save_name(PickRequest::save("project").filter(tl!("FilmStrike Project"), &["fcproj"]), &name).suggested_extension("fcproj").save_as(true)
-            }
+            Self::SaveProject { name } => suggest_save_name(PickRequest::save("project").filter(tl!("FilmStrike Project"), &["fcproj"]), &name)
+                .suggested_extension("fcproj")
+                .save_as(true),
             Self::SaveAs { filter, exts, name, adds_ext } => {
                 let first = exts.iter().find(|e| !e.is_empty() && e.as_str() != "*").cloned();
                 let request = suggest_save_name(with_filter(PickRequest::save("export"), &filter, &exts), &name);

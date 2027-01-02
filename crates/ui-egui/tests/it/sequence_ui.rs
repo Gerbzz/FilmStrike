@@ -1549,12 +1549,7 @@ fn sequence_settings_omits_disabled_preview_stubs_and_vr_tab() {
     let mut d = Driver::demo();
     d.ok("ui.menu.invoke", json!({"id": "sequence.settings"}));
     d.frames(10);
-    for removed in [
-        "sequenceSettings.configurePreview",
-        "sequenceSettings.resetPreviewSize",
-        "sequenceSettings.maxBitDepth",
-        "sequenceSettings.tab.vr",
-    ] {
+    for removed in ["sequenceSettings.configurePreview", "sequenceSettings.resetPreviewSize", "sequenceSettings.maxBitDepth", "sequenceSettings.tab.vr"] {
         assert!(d.ids(removed).is_empty(), "dead control {removed} must not be rendered");
     }
     for present in [

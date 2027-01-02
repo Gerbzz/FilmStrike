@@ -71,25 +71,32 @@ fn panel_body(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     use craft::ui::primitives::IconSpec;
 
     let Some((clip, it)) = selected(app) else {
-        let first_video = app.session.active_sequence().and_then(|seq| {
-            seq.video_tracks.iter().find_map(|tr| tr.items.first().map(|it| it.id))
-        });
-        let notice = craft::ui::notices::Notice::new(
-            craft::theme::variant::Tone::Neutral,
-            tl!("Select a video clip on the timeline to color grade."),
-        )
-        .layout(craft::ui::notices::NoticeLayout::Centred)
-        .sizing(craft::ui::contract::Sizing::Fill)
-        .automation_key("lumetri.empty");
+        let first_video = app.session.active_sequence().and_then(|seq| seq.video_tracks.iter().find_map(|tr| tr.items.first().map(|it| it.id)));
         if let Some(first_id) = first_video {
-            let action = craft::ui::notices::NoticeAction::new(tl!("Select First Video Clip")).part("selectFirst");
-            if notice.action(action).show(ui).action == Some(0)
+            use craft::ui::contract::{Props as _, ShowContainer as _};
+            let scope = crate::appearance::cta_theme_scope(ui);
+            let mut chosen = None;
+            craft::ui::layout_components::Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(ui, |ui, _| {
+                let action = craft::ui::notices::NoticeAction::new(tl!("Select First Video Clip")).part("selectFirst");
+                chosen = craft::ui::notices::Notice::new(craft::theme::variant::Tone::Neutral, tl!("Select a video clip on the timeline to color grade."))
+                    .layout(craft::ui::notices::NoticeLayout::Centred)
+                    .sizing(craft::ui::contract::Sizing::Fill)
+                    .automation_key("lumetri.empty")
+                    .action(action)
+                    .show(ui)
+                    .action;
+            });
+            if chosen == Some(0)
                 && let Err(err) = app.session.execute("timeline.select", json!({"clips": [first_id.0]}))
             {
                 app.ui.status = err.to_string();
             }
         } else {
-            notice.show(ui);
+            craft::ui::notices::Notice::new(craft::theme::variant::Tone::Neutral, tl!("Select a video clip on the timeline to color grade."))
+                .layout(craft::ui::notices::NoticeLayout::Centred)
+                .sizing(craft::ui::contract::Sizing::Fill)
+                .automation_key("lumetri.empty")
+                .show(ui);
         }
         return;
     };
@@ -454,12 +461,8 @@ fn param_slider(
     let default = pd.default.as_f64().unwrap_or(0.0);
     let value = e.param(id).map(|p| p.f64_at(mt)).unwrap_or(default);
     let stops: Vec<DataColor> = match grad {
-        Some(Ramp::Temp) => {
-            (0..=24).map(|i| DataColor::new(lerp_col(TEMP_COOL_KELVIN, TEMP_WARM_KELVIN, i as f32 / 24.0))).collect()
-        }
-        Some(Ramp::Tint) => {
-            (0..=24).map(|i| DataColor::new(lerp_col(TINT_GREEN_STOP, TINT_MAGENTA_STOP, i as f32 / 24.0))).collect()
-        }
+        Some(Ramp::Temp) => (0..=24).map(|i| DataColor::new(lerp_col(TEMP_COOL_KELVIN, TEMP_WARM_KELVIN, i as f32 / 24.0))).collect(),
+        Some(Ramp::Tint) => (0..=24).map(|i| DataColor::new(lerp_col(TINT_GREEN_STOP, TINT_MAGENTA_STOP, i as f32 / 24.0))).collect(),
         Some(Ramp::Hue) => (0..=24)
             .map(|i| {
                 let rgb = filmcraft_color::hsl_to_rgb(i as f32 / 24.0, 0.8, 0.5);

@@ -217,19 +217,26 @@ pub fn properties_panel(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: egui::R
     let clips = selected_clips(app);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt("props-clip"));
     let Some((clip, it, kind)) = clips.first().cloned() else {
-        let first_clip = app.session.active_sequence().and_then(|seq| {
-            seq.video_tracks
-                .iter()
-                .chain(seq.audio_tracks.iter())
-                .find_map(|tr| tr.items.first().map(|it| it.id))
-        });
-        let notice = crate::panels::empty_state(tl!("Select a clip on the timeline to inspect its properties.")).automation_key("properties.empty");
+        let first_clip = app
+            .session
+            .active_sequence()
+            .and_then(|seq| seq.video_tracks.iter().chain(seq.audio_tracks.iter()).find_map(|tr| tr.items.first().map(|it| it.id)));
         if let Some(first_id) = first_clip {
-            let action = craft::ui::notices::NoticeAction::new(tl!("Select First Clip")).part("selectFirst");
-            if notice.action(action).show(&mut child).action == Some(0) {
+            let scope = crate::appearance::cta_theme_scope(&child);
+            let mut chosen = None;
+            Stack::new().sizing(Sizing::Fill).theme(scope).show(&mut child, |ui, _| {
+                let action = craft::ui::notices::NoticeAction::new(tl!("Select First Clip")).part("selectFirst");
+                chosen = crate::panels::empty_state(tl!("Select a clip on the timeline to inspect its properties."))
+                    .automation_key("properties.empty")
+                    .action(action)
+                    .show(ui)
+                    .action;
+            });
+            if chosen == Some(0) {
                 command(app, "timeline.select", json!({"clips": [first_id.0]}));
             }
         } else {
+            let notice = crate::panels::empty_state(tl!("Select a clip on the timeline to inspect its properties.")).automation_key("properties.empty");
             notice.show(&mut child);
         }
         return;

@@ -544,13 +544,8 @@ pub fn show_command_palette(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
                             })
                             .show(ui, |ui, _| {
                                 let query = shared_state.borrow().query.trim().to_owned();
-                                let recent_idx: Vec<usize> = app
-                                    .ui
-                                    .command_palette_recents
-                                    .iter()
-                                    .filter_map(|cmd| c.entries.iter().position(|e| e.command() == cmd))
-                                    .take(8)
-                                    .collect();
+                                let recent_idx: Vec<usize> =
+                                    app.ui.command_palette_recents.iter().filter_map(|cmd| c.entries.iter().position(|e| e.command() == cmd)).take(8).collect();
                                 let raw_candidates: Vec<usize> = if !query.is_empty() {
                                     rank(&c.index, &query, &recent_idx, &|_| 0)
                                 } else if !recent_idx.is_empty() {

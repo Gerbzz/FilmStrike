@@ -150,8 +150,11 @@ impl FilmcraftApp {
                 let suggested =
                     if id == "file.saveCopy" { format!("{} copy.fcproj", self.session.project.name) } else { format!("{}.fcproj", self.session.project.name) };
                 let cmd = if id == "file.saveCopy" { "file.saveCopy" } else { "file.saveAs" };
-                let request =
-                    PickRequest::save("project").filter(tl!("FilmStrike Project"), &["fcproj"]).file_name(suggested).suggested_extension("fcproj").save_as(true);
+                let request = PickRequest::save("project")
+                    .filter(tl!("FilmStrike Project"), &["fcproj"])
+                    .file_name(suggested)
+                    .suggested_extension("fcproj")
+                    .save_as(true);
                 self.pick_save(ctx, request, "/projects", move |app, picked| {
                     let Some(path) = picked_paths(&picked).into_iter().next() else { return };
                     let r = app.session.execute(cmd, json!({"path": path})).map_err(|e| e.to_string());

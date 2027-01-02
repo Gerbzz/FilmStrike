@@ -216,15 +216,18 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, p: PanelKind, rect: egui:
         PanelKind::TextToSpeech => tts::show(app, ui),
         PanelKind::ProjectNotes => notes::show(app, ui),
         PanelKind::Libraries => {
-            use craft::ui::contract::{Props as _, Show as _};
-            let action = craft::ui::notices::NoticeAction::new(tl!("Open Project Panel")).part("openProject");
-            if empty_state(tl!("Use the Project panel or Media Browser to organize and reuse assets."))
-                .automation_key("libraries.empty")
-                .action(action)
-                .show(ui)
-                .action
-                == Some(0)
-            {
+            use craft::ui::contract::{Props as _, Show as _, ShowContainer as _};
+            let scope = crate::appearance::cta_theme_scope(ui);
+            let mut chosen = None;
+            craft::ui::layout_components::Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(ui, |ui, _| {
+                let action = craft::ui::notices::NoticeAction::new(tl!("Open Project Panel")).part("openProject");
+                chosen = empty_state(tl!("Use the Project panel or Media Browser to organize and reuse assets."))
+                    .automation_key("libraries.empty")
+                    .action(action)
+                    .show(ui)
+                    .action;
+            });
+            if chosen == Some(0) {
                 app.show_panel(PanelKind::Project);
             }
         }

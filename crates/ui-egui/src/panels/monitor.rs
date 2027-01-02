@@ -568,8 +568,13 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         Which::Program => {
             let Some(seq_id) = app.session.state.active_sequence else {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-                let action = craft::ui::notices::NoticeAction::new(tl!("New Sequence…")).part("newSequence");
-                if super::empty_state(tl!("No active sequence")).automation_key("program.empty").action(action).show(&mut child).action == Some(0) {
+                let mut chosen = None;
+                let scope = crate::appearance::cta_theme_scope(&child);
+                Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(&mut child, |ui, _| {
+                    let action = craft::ui::notices::NoticeAction::new(tl!("New Sequence…")).part("newSequence");
+                    chosen = super::empty_state(tl!("No active sequence")).automation_key("program.empty").action(action).show(ui).action;
+                });
+                if chosen == Some(0) {
                     let ctx = ui.ctx().clone();
                     let _ = crate::menus::invoke(app, &ctx, "file.newSequence", json!({}));
                 }
@@ -594,24 +599,28 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui, rect: Rect, which: Which)
         }
         Which::Source => {
             let Some(item) = app.session.state.source_item else {
-                let first_media = app
-                    .session
-                    .project
-                    .items
-                    .values()
-                    .find(|it| matches!(it.kind, ItemKind::Media(_) | ItemKind::Subclip { .. }))
-                    .map(|it| it.id);
+                let first_media =
+                    app.session.project.items.values().find(|it| matches!(it.kind, ItemKind::Media(_) | ItemKind::Subclip { .. })).map(|it| it.id);
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                let scope = crate::appearance::cta_theme_scope(&child);
                 if let Some(first_id) = first_media {
-                    let action = craft::ui::notices::NoticeAction::new(tl!("Open First Clip")).part("openFirst");
-                    if super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(&mut child).action == Some(0)
+                    let mut chosen = None;
+                    Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(&mut child, |ui, _| {
+                        let action = craft::ui::notices::NoticeAction::new(tl!("Open First Clip")).part("openFirst");
+                        chosen = super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(ui).action;
+                    });
+                    if chosen == Some(0)
                         && let Err(err) = app.session.execute("source.open", json!({"item": first_id.0}))
                     {
                         app.ui.status = err.to_string();
                     }
                 } else {
-                    let action = craft::ui::notices::NoticeAction::new(tl!("Import Media…")).part("import");
-                    if super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(&mut child).action == Some(0) {
+                    let mut chosen = None;
+                    Stack::new().sizing(craft::ui::contract::Sizing::Fill).theme(scope).show(&mut child, |ui, _| {
+                        let action = craft::ui::notices::NoticeAction::new(tl!("Import Media…")).part("import");
+                        chosen = super::empty_state(tl!("No clip open in Source Monitor")).automation_key("source.empty").action(action).show(ui).action;
+                    });
+                    if chosen == Some(0) {
                         app.set_mode(crate::state::Mode::Import);
                     }
                 }

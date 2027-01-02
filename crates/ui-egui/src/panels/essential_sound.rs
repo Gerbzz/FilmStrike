@@ -481,35 +481,18 @@ fn duration_remix(ui: &mut egui::Ui, actions: &Actions, items: &[TrackItem], ena
     if let Some(rm) = filmcraft_render::remix::Remix::of(first) {
         let target_s = format!("{:.2}", rm.target.seconds());
         let actual_s = format!("{:.2}", first.duration.seconds());
-        Text::new(tlf!("Remixed: {actual} s (target {target} s)", actual = actual_s, target = target_s))
-            .shade(Shade::Muted)
-            .show(ui);
+        Text::new(tlf!("Remixed: {actual} s (target {target} s)", actual = actual_s, target = target_s)).shade(Shade::Muted).show(ui);
         Row::new().gap(Gap::Tight).wrap(true).show(ui, |ui, _| {
-            if Button::new(tl!("Remix Properties…"))
-                .enabled(enabled)
-                .automation_key("essentialSound.duration.properties")
-                .show(ui)
-                .clicked()
-            {
+            if Button::new(tl!("Remix Properties…")).enabled(enabled).automation_key("essentialSound.duration.properties").show(ui).clicked() {
                 actions.borrow_mut().push(Action::OpenRemixProperties);
             }
-            if Button::new(tl!("Revert Remix"))
-                .enabled(enabled)
-                .automation_key("essentialSound.duration.revert")
-                .show(ui)
-                .clicked()
-            {
+            if Button::new(tl!("Revert Remix")).enabled(enabled).automation_key("essentialSound.duration.revert").show(ui).clicked() {
                 actions.borrow_mut().push(Action::ClipCommand("clip.remix.revert", first.id.0));
             }
         });
     } else {
         Text::new(tl!("Retime music automatically at beat boundaries.")).shade(Shade::Muted).show(ui);
-        if Button::new(tl!("Enable Remix"))
-            .enabled(enabled)
-            .automation_key("essentialSound.duration.enable")
-            .show(ui)
-            .clicked()
-        {
+        if Button::new(tl!("Enable Remix")).enabled(enabled).automation_key("essentialSound.duration.enable").show(ui).clicked() {
             actions.borrow_mut().push(Action::ClipCommand("clip.remix.enable", first.id.0));
         }
     }

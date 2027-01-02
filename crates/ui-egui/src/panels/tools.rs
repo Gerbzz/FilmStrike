@@ -48,6 +48,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let room = rail_room(ui, rail.slots.len(), density);
     let output = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
         ToolRail::new(tl!("Tools"), &rail.slots, &app.ui.tool, &rail.last_used)
+            .theme(crate::appearance::cta_theme_scope(ui))
             .automation_key("tools")
             .density(density)
             .active_look(ActiveLook::Solid)

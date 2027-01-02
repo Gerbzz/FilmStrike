@@ -24,11 +24,8 @@ pub const ISSUES: &str = "https://github.com/Gerbzz/FilmStrike/issues";
 pub const LINED_SCRIPT_HELP: &str = "https://github.com/Gerbzz/FilmStrike/blob/main/docs/lined-script.md";
 
 /// (command id, label, url) for every project link, in menu order.
-pub const ALL: [(&str, &str, &str); 3] = [
-    ("help.website", "FilmStrike Website", WEBSITE),
-    ("help.github", "FilmStrike on GitHub", GITHUB),
-    ("help.reportIssue", "Report an Issue…", ISSUES),
-];
+pub const ALL: [(&str, &str, &str); 3] =
+    [("help.website", "FilmStrike Website", WEBSITE), ("help.github", "FilmStrike on GitHub", GITHUB), ("help.reportIssue", "Report an Issue…", ISSUES)];
 
 /// OS-native label for revealing a file or folder in the desktop file manager.
 pub const fn reveal_in_file_manager_label() -> &'static str {

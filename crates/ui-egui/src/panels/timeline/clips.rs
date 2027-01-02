@@ -364,7 +364,7 @@ pub(super) fn paint(app: &FilmcraftApp, cx: &ContentPainterCx<'_>, face: &ClipFa
         // fx badge as a crisp high-contrast pill in the bottom-right of the picture area, shifted clear
         // of any outgoing transition hatch so it never collides with clip titles or transitions.
         if split_face && (it.has_standard_effects() || it.has_modified_intrinsics()) && w > 48.0 && face.picture.height() >= 14.0 {
-            let pill_bg = Color32::from_rgba_unmultiplied(12, 16, 24, 215);
+            let pill_bg = Color32::from_rgba_unmultiplied(18, 18, 18, 215);
             let pill_fill = craft::theme::Rgba::from(pill_bg);
             let tone = fx_badge_ink(tokens, it.has_standard_effects(), pill_fill, sx.contrast());
             let pill_w = 20.0;

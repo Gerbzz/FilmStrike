@@ -273,10 +273,7 @@ pub fn show(app: &mut FilmcraftApp, ui: &mut egui::Ui) {
     let new_detail = tlf!("Blank timeline · {k}+N", k = mod_key);
     let open_detail = tlf!("Browse .fcproj · {k}+O", k = mod_key);
     let demo_detail = tl!("Multi-track sample edit").to_string();
-    let mut cards = vec![
-        ("file.newProject", tl!("New Project"), "new_file", new_detail),
-        (OPEN, tl!("Open Project…"), "folder", open_detail),
-    ];
+    let mut cards = vec![("file.newProject", tl!("New Project"), "new_file", new_detail), (OPEN, tl!("Open Project…"), "folder", open_detail)];
     if !app.session.prefs.general.hide_demo_project {
         cards.push((DEMO, tl!("Demo Project"), "sequence", demo_detail));
     }

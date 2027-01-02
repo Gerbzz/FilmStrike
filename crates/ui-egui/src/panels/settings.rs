@@ -121,14 +121,14 @@ const APPEARANCE_KEYS: &[&str] = &[
     "appearance.animations",
 ];
 
-    /// Open the dialog on a category page; unwired placeholder categories fall back to General.
-    pub fn open(app: &mut FilmcraftApp, page: &str) -> Result<Value, String> {
-        let cat = settings::category(page).ok_or_else(|| format!("unknown settings category `{page}`"))?;
-        let target = if category_has_live_controls(cat) { cat.id } else { "general" };
-        app.ui.settings = Some(SettingsDraft { page: target.into(), values: app.session.prefs.to_value(), ..Default::default() });
-        app.dialog = Some(Dialog::Preferences);
-        Ok(json!({"dialog": "settings", "page": target}))
-    }
+/// Open the dialog on a category page; unwired placeholder categories fall back to General.
+pub fn open(app: &mut FilmcraftApp, page: &str) -> Result<Value, String> {
+    let cat = settings::category(page).ok_or_else(|| format!("unknown settings category `{page}`"))?;
+    let target = if category_has_live_controls(cat) { cat.id } else { "general" };
+    app.ui.settings = Some(SettingsDraft { page: target.into(), values: app.session.prefs.to_value(), ..Default::default() });
+    app.dialog = Some(Dialog::Preferences);
+    Ok(json!({"dialog": "settings", "page": target}))
+}
 
 /// `app.settings.<category>` (and the older `app.preferences[.autoSave]` ids).
 pub fn route(app: &mut FilmcraftApp, id: &str) -> Option<Result<Value, String>> {

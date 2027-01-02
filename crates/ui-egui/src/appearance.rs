@@ -8,7 +8,10 @@
 
 use std::sync::{Arc, LazyLock};
 
-use craft::theme::{AppDefaults, AppId, AppSizes, ColorToken, ComponentSet, ContrastChoice, Mode, ModeChoice, MotionChoice, Pins, Rgba, Size, ThemeDef, ThemeId, ThemePair, builtins};
+use craft::theme::{
+    AppDefaults, AppId, AppSizes, ColorToken, ComponentSet, ContrastChoice, Mode, ModeChoice, MotionChoice, Pins, Rgba, Size, ThemeDef, ThemeId, ThemePair,
+    builtins,
+};
 use craft::theme_store::{Accepted, SelectionChange, StoreOptions, SuiteClient, SuiteDir, SuiteWatch};
 use craft::timeline::ui::{HeaderLayout, Letterbox, MarkerNames, MarkerPlacement, SwitchFaces};
 use craft::ui::bars::BreadcrumbLook;
@@ -536,59 +539,66 @@ fn seed_change(prefs: &AppearancePrefs) -> SelectionChange {
     if prefs.animations { change } else { change.then(SelectionChange::motion(MotionChoice::Reduced)) }
 }
 
-/// FilmStrike's committed Obsidian Studio dark palette (`craft.studio` / Darkest):
-/// four distinct tonal surface steps (`background` < `canvas`/`sunken` < `chrome` < `lane` < `panel` < `raised`),
-/// crisp typographic contrast hierarchy (`text.normal` vs `text.muted` vs `text.faint`),
-/// WCAG 1.4.11 compliant control edges (>= 3.3:1), and FilmStrike's signature warm Strike amber/vermilion accents.
+/// FilmStrike's committed Spotify Matte Neutral Charcoal dark palette (`craft.studio` / Darkest):
+/// pure neutral (`R == G == B`) tonal surface steps (`#000000` void < `#0e0e0e` sunken < `#121212`
+/// base < `#141414` chrome < `#151515` lane < `#181818` panel < `#1f1f1f` title < `#242424` raised/
+/// inputs < `#282828` hover — zero navy, slate-blue, or purple tint), crisp `#FFFFFF` / `#B3B3B3`
+/// typographic hierarchy, WCAG 1.4.11 control edges (>= 3.27:1), and PWDS Strike Orange (`#F97316`
+/// primary / `#FB923C` hover / `#EA580C` active / `#000000` ink on filled orange).
+///
+/// Note: `text.on_strong` stays `#ffffff` globally because `craft-timeline` reuses it for clip
+/// names and selected-clip outlines on dark clip fills. Filled orange CTA buttons and active tool
+/// tiles apply [`cta_theme_scope`], which sets `accent.strong` = `#F97316` and `text.on_strong` =
+/// `#000000` (7.49:1 AAA) within those scopes without darkening timeline clip names.
 const FILMSTRIKE_DARKEST_PINS: &[(&str, &str)] = &[
-    ("surface.background", "#0b0e13"),
-    ("surface.canvas", "#10141c"),
-    ("surface.page", "#10141c"),
-    ("surface.chrome", "#131821"),
-    ("surface.lane", "#151a24"),
-    ("surface.panel", "#191f2a"),
-    ("surface.title", "#1c2330"),
-    ("surface.raised", "#202735"),
-    ("surface.control", "#242c3b"),
-    ("surface.sunken", "#0d1118"),
-    ("data.scope", "#0b0e13"),
-    ("data.clip_neutral", "#394256"),
+    ("surface.background", "#000000"),
+    ("surface.canvas", "#121212"),
+    ("surface.page", "#121212"),
+    ("surface.chrome", "#141414"),
+    ("surface.lane", "#151515"),
+    ("surface.panel", "#181818"),
+    ("surface.title", "#1f1f1f"),
+    ("surface.raised", "#242424"),
+    ("surface.control", "#242424"),
+    ("surface.sunken", "#0e0e0e"),
+    ("data.scope", "#000000"),
+    ("data.clip_neutral", "#404040"),
     ("data.luma", "#ffffff"),
-    ("text.normal", "#eef2f8"),
-    ("text.muted", "#aeb8c9"),
-    ("text.faint", "#919db2"),
-    ("text.on_accent", "#0e1117"),
+    ("text.normal", "#ffffff"),
+    ("text.muted", "#b3b3b3"),
+    ("text.faint", "#969696"),
+    ("text.on_accent", "#000000"),
     ("text.on_strong", "#ffffff"),
-    ("line.border", "#2a3345"),
-    ("line.divider", "#252d3d"),
-    ("line.control_edge", "#6c7992"),
-    ("line.grip", "#5a667d"),
-    ("line.focus", "#ff9d52"),
-    ("accent.solid", "#eb7d2b"),
-    ("accent.hover", "#f28f44"),
-    ("accent.pressed", "#d66a1d"),
-    ("accent.strong", "#b84508"),
-    ("accent.strong_hover", "#a13b05"),
-    ("accent.strong_pressed", "#8c3203"),
-    ("accent.soft", "#362318"),
-    ("accent.border", "#ff9d528c"),
-    ("accent.text", "#ff9d52"),
-    ("accent.on_soft", "#ffba80"),
-    ("state.hover", "#252e3f"),
-    ("state.pressed", "#303b50"),
-    ("state.selected", "#2d2520"),
-    ("state.selected_hover", "#3a2d24"),
-    ("state.match", "#2c3445"),
-    ("state.stripe", "#1e2533"),
-    ("state.text_selection", "#b84508"),
-    ("state.text_selection_ink", "#ffffff"),
-    ("status.info.bg", "#1a283d"),
-    ("status.info.border", "#5ca0f270"),
-    ("status.info.fg", "#69abff"),
-    ("status.info.on_neutral", "#69abff"),
-    ("status.info.solid", "#3b82e6"),
-    ("status.info.solid_hover", "#4f90ec"),
-    ("status.info.solid_pressed", "#2d6fd0"),
+    ("line.border", "#2a2a2a"),
+    ("line.divider", "#242424"),
+    ("line.control_edge", "#737373"),
+    ("line.grip", "#636363"),
+    ("line.focus", "#f97316"),
+    ("accent.solid", "#f97316"),
+    ("accent.hover", "#fb923c"),
+    ("accent.pressed", "#ea580c"),
+    ("accent.strong", "#c2410c"),
+    ("accent.strong_hover", "#b84508"),
+    ("accent.strong_pressed", "#9a3412"),
+    ("accent.soft", "#331e10"),
+    ("accent.border", "#f973168c"),
+    ("accent.text", "#fb923c"),
+    ("accent.on_soft", "#fdba74"),
+    ("state.hover", "#282828"),
+    ("state.pressed", "#333333"),
+    ("state.selected", "#2c2219"),
+    ("state.selected_hover", "#3a2b1f"),
+    ("state.match", "#2e2e2e"),
+    ("state.stripe", "#1e1e1e"),
+    ("state.text_selection", "#ea580c"),
+    ("state.text_selection_ink", "#000000"),
+    ("status.info.bg", "#242424"),
+    ("status.info.border", "#f9731670"),
+    ("status.info.fg", "#fb923c"),
+    ("status.info.on_neutral", "#fb923c"),
+    ("status.info.solid", "#f97316"),
+    ("status.info.solid_hover", "#fb923c"),
+    ("status.info.solid_pressed", "#ea580c"),
     ("status.warn.solid", "#f0be4a"),
     ("overlay.caret", "#ffffff"),
     ("overlay.ghost", "#ffffff"),
@@ -596,55 +606,70 @@ const FILMSTRIKE_DARKEST_PINS: &[(&str, &str)] = &[
     ("overlay.guide_drag", "#3da5ff"),
 ];
 
-/// FilmStrike's medium Studio Slate dark palette (`craft.pro` / Dark):
-/// elevated slate surfaces with distinct tonal separation and WCAG AA verified borders and accents.
+/// FilmStrike's medium Neutral Charcoal dark palette (`craft.pro` / Dark):
+/// elevated pure neutral matte surfaces (zero navy, slate-blue, or purple tint) with PWDS Strike
+/// Orange accents and WCAG AA verified borders and text hierarchy.
 const FILMSTRIKE_DARK_PINS: &[(&str, &str)] = &[
-    ("surface.background", "#161b24"),
-    ("surface.canvas", "#1d232f"),
-    ("surface.page", "#1d232f"),
-    ("surface.chrome", "#212836"),
-    ("surface.lane", "#232a38"),
-    ("surface.panel", "#283040"),
-    ("surface.title", "#2c3547"),
-    ("surface.raised", "#2f384b"),
-    ("surface.control", "#343f54"),
-    ("surface.sunken", "#181e29"),
-    ("data.scope", "#141922"),
-    ("data.clip_neutral", "#424c62"),
+    ("surface.background", "#0d0d0d"),
+    ("surface.canvas", "#1a1a1a"),
+    ("surface.page", "#1a1a1a"),
+    ("surface.chrome", "#1c1c1c"),
+    ("surface.lane", "#1d1d1d"),
+    ("surface.panel", "#202020"),
+    ("surface.title", "#262626"),
+    ("surface.raised", "#2a2a2a"),
+    ("surface.control", "#2a2a2a"),
+    ("surface.sunken", "#141414"),
+    ("data.scope", "#0c0c0c"),
+    ("data.clip_neutral", "#454545"),
     ("data.luma", "#ffffff"),
-    ("text.normal", "#f0f4fa"),
-    ("text.muted", "#bcc6d8"),
-    ("text.faint", "#a3b0c6"),
-    ("text.on_accent", "#0e1117"),
+    ("text.normal", "#ffffff"),
+    ("text.muted", "#b3b3b3"),
+    ("text.faint", "#9e9e9e"),
+    ("text.on_accent", "#000000"),
     ("text.on_strong", "#ffffff"),
-    ("line.border", "#39445b"),
-    ("line.divider", "#343f54"),
-    ("line.control_edge", "#7e8da9"),
-    ("line.grip", "#6c7a94"),
-    ("line.focus", "#ffa966"),
-    ("accent.solid", "#f08636"),
-    ("accent.hover", "#f7974f"),
-    ("accent.pressed", "#db7325"),
-    ("accent.strong", "#b84508"),
-    ("accent.strong_hover", "#a13b05"),
-    ("accent.strong_pressed", "#8c3203"),
-    ("accent.soft", "#422e22"),
-    ("accent.border", "#ffa9668c"),
-    ("accent.text", "#ffa966"),
-    ("accent.on_soft", "#ffc494"),
-    ("state.hover", "#343f54"),
-    ("state.pressed", "#404d66"),
-    ("state.selected", "#3c322c"),
-    ("state.selected_hover", "#4a3b31"),
-    ("state.stripe", "#2c3547"),
-    ("state.text_selection", "#b84508"),
-    ("state.text_selection_ink", "#ffffff"),
+    ("line.border", "#363636"),
+    ("line.divider", "#2e2e2e"),
+    ("line.control_edge", "#7d7d7d"),
+    ("line.grip", "#6b6b6b"),
+    ("line.focus", "#fb923c"),
+    ("accent.solid", "#f97316"),
+    ("accent.hover", "#fb923c"),
+    ("accent.pressed", "#ea580c"),
+    ("accent.strong", "#c2410c"),
+    ("accent.strong_hover", "#b84508"),
+    ("accent.strong_pressed", "#9a3412"),
+    ("accent.soft", "#3d2414"),
+    ("accent.border", "#fb923c8c"),
+    ("accent.text", "#fb923c"),
+    ("accent.on_soft", "#fdba74"),
+    ("state.hover", "#303030"),
+    ("state.pressed", "#3d3d3d"),
+    ("state.selected", "#36261b"),
+    ("state.selected_hover", "#443022"),
+    ("state.match", "#383838"),
+    ("state.stripe", "#262626"),
+    ("state.text_selection", "#ea580c"),
+    ("state.text_selection_ink", "#000000"),
+    ("status.info.bg", "#2a2a2a"),
+    ("status.info.border", "#fb923c70"),
+    ("status.info.fg", "#fb923c"),
+    ("status.info.on_neutral", "#fb923c"),
+    ("status.info.solid", "#f97316"),
+    ("status.info.solid_hover", "#fb923c"),
+    ("status.info.solid_pressed", "#ea580c"),
     ("status.warn.solid", "#f0be4a"),
     ("overlay.caret", "#ffffff"),
     ("overlay.ghost", "#ffffff"),
     ("overlay.guide", "#3da5ff"),
     ("overlay.guide_drag", "#3da5ff"),
 ];
+
+/// Override applied inside dedicated CTA and tool-rail scopes in dark mode so filled orange
+/// primary buttons and active tool tiles render exact PWDS Strike Orange (`#F97316` / `#FB923C`
+/// hover / `#EA580C` active) with crisp `#000000` black ink.
+const FILMSTRIKE_CTA_DARK_PINS: &[(&str, &str)] =
+    &[("accent.strong", "#f97316"), ("accent.strong_hover", "#fb923c"), ("accent.strong_pressed", "#ea580c"), ("text.on_strong", "#000000")];
 
 /// FilmStrike's Daylight Cutting Room light palette (`craft.pro` & `craft.studio` / Light):
 /// crisp cool-paper architectural hierarchy with WCAG AA >= 5.0:1 accent text & >= 3.6:1 control edges.
@@ -716,6 +741,34 @@ pub fn filmstrike_theme(def: &ThemeDef) -> ThemeDef {
 
 /// Cached FilmStrike-patched built-in themes, resolved once so `before_input` allocates nothing per frame.
 static BUILTIN_THEMES: LazyLock<Vec<Arc<ThemeDef>>> = LazyLock::new(|| builtins().iter().map(|def| Arc::new(filmstrike_theme(def))).collect());
+
+/// Cached dark CTA theme definitions (`accent.strong` = `#F97316`, `text.on_strong` = `#000000`),
+/// used by [`cta_theme_scope`] without per-frame allocation.
+static CTA_DARK_THEMES: LazyLock<(Arc<ThemeDef>, Arc<ThemeDef>)> = LazyLock::new(|| {
+    let build = |id: &str| {
+        let base = BUILTIN_THEMES.iter().find(|def| def.id.as_str() == id).cloned().unwrap_or_else(|| Arc::clone(&BUILTIN_THEMES[0]));
+        let mut themed = (*base).clone();
+        if let Ok(app_id) = AppId::parse(APP_ID) {
+            let overrides = themed.apps.entry(app_id).or_default();
+            apply_pins(&mut overrides.pins.dark, FILMSTRIKE_CTA_DARK_PINS);
+        }
+        Arc::new(themed)
+    };
+    (build(STUDIO), build(PRO))
+});
+
+/// Returns a [`craft::ui::runtime::env::ThemeScope`] that gives filled orange primary CTA buttons
+/// and active tool-rail tiles exact PWDS Strike Orange (`#F97316` / `#FB923C` hover / `#EA580C`
+/// active) with `#000000` black ink in dark mode. Returns a no-op scope in light mode.
+pub fn cta_theme_scope(ui: &egui::Ui) -> craft::ui::runtime::env::ThemeScope {
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let panel = env.tokens.tokens().color.surface.panel;
+    if craft::theme::relative_luminance(panel) >= 0.5 {
+        return craft::ui::runtime::env::ThemeScope::new();
+    }
+    let def = if panel == Rgba::rgb(0x18, 0x18, 0x18) { Arc::clone(&CTA_DARK_THEMES.0) } else { Arc::clone(&CTA_DARK_THEMES.1) };
+    craft::ui::runtime::env::ThemeScope::new().theme(def)
+}
 
 /// The FilmStrike theme definition for `id` (patching library themes and built-in themes alike).
 pub fn resolved_theme_def(app: &FilmcraftApp, id: &ThemeId) -> Option<Arc<ThemeDef>> {
@@ -1086,6 +1139,64 @@ mod tests {
                 let ratio = contrast_ratio(fg, bg);
                 assert!(ratio >= 3.0, "{name} {pair} contrast {ratio:.2}:1 < 3.0:1");
             }
+        }
+    }
+
+    /// Both dark themes use pure neutral matte charcoal (`R == G == B`, zero navy/slate/purple tint),
+    /// exact Spotify Darkest anchor values, and PWDS Strike Orange with AAA `#000000` ink on filled CTAs.
+    #[test]
+    fn dark_themes_are_neutral_spotify_charcoal_with_strike_orange() {
+        use craft::theme::{AppId, Appearance, Contrast, TextSize, contrast_ratio, resolve};
+        for (name, theme) in [("Darkest", STUDIO), ("Dark", PRO)] {
+            let c = tokens(theme, Mode::Dark).color;
+            for (tok, col) in [
+                ("surface.background", c.surface.background),
+                ("surface.canvas", c.surface.canvas),
+                ("surface.page", c.surface.page),
+                ("surface.chrome", c.surface.chrome),
+                ("surface.lane", c.surface.lane),
+                ("surface.panel", c.surface.panel),
+                ("surface.title", c.surface.title),
+                ("surface.raised", c.surface.raised),
+                ("surface.control", c.surface.control),
+                ("surface.sunken", c.surface.sunken),
+                ("state.hover", c.state.hover),
+                ("state.pressed", c.state.pressed),
+                ("line.border", c.line.border),
+                ("line.divider", c.line.divider),
+                ("line.control_edge", c.line.control_edge),
+                ("text.normal", c.text.normal),
+                ("text.muted", c.text.muted),
+            ] {
+                let [r, g, b, _] = col.0;
+                assert!(r == g && g == b, "{name} {tok} is tinted ({r},{g},{b}), expected pure neutral charcoal");
+            }
+            assert_eq!(c.accent.solid, Rgba::from_hex("#f97316").unwrap(), "{name} accent.solid");
+            assert_eq!(c.accent.hover, Rgba::from_hex("#fb923c").unwrap(), "{name} accent.hover");
+            assert_eq!(c.accent.pressed, Rgba::from_hex("#ea580c").unwrap(), "{name} accent.pressed");
+            assert_eq!(c.text.on_accent, Rgba::from_hex("#000000").unwrap(), "{name} text.on_accent");
+        }
+        let d = tokens(STUDIO, Mode::Dark).color;
+        assert_eq!(d.surface.background, Rgba::from_hex("#000000").unwrap());
+        assert_eq!(d.surface.canvas, Rgba::from_hex("#121212").unwrap());
+        assert_eq!(d.surface.panel, Rgba::from_hex("#181818").unwrap());
+        assert_eq!(d.surface.raised, Rgba::from_hex("#242424").unwrap());
+        assert_eq!(d.state.hover, Rgba::from_hex("#282828").unwrap());
+        assert_eq!(d.text.normal, Rgba::from_hex("#ffffff").unwrap());
+        assert_eq!(d.text.muted, Rgba::from_hex("#b3b3b3").unwrap());
+
+        let app = AppId::parse(APP_ID).expect("app id");
+        let appearance =
+            Appearance { mode: Mode::Dark, contrast: Contrast::Standard, size: Size::Compact, text_size: TextSize::default(), reduced_motion: false };
+        for cta_def in [&CTA_DARK_THEMES.0, &CTA_DARK_THEMES.1] {
+            let cta = resolve(cta_def, appearance, Some(&app)).tokens.color;
+            assert_eq!(cta.accent.strong, Rgba::from_hex("#f97316").unwrap());
+            assert_eq!(cta.accent.strong_hover, Rgba::from_hex("#fb923c").unwrap());
+            assert_eq!(cta.accent.strong_pressed, Rgba::from_hex("#ea580c").unwrap());
+            assert_eq!(cta.text.on_strong, Rgba::from_hex("#000000").unwrap());
+            assert!(contrast_ratio(cta.text.on_strong, cta.accent.strong) >= 7.0);
+            assert!(contrast_ratio(cta.text.on_strong, cta.accent.strong_hover) >= 7.0);
+            assert!(contrast_ratio(cta.text.on_strong, cta.accent.strong_pressed) >= 4.5);
         }
     }
 
